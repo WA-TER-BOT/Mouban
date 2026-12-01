@@ -1,21 +1,40 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "EyeCare",
-  "version": "0.2.0",
-  "identifier": "com.eyecare.app",
+  "productName": "Mouban",
+  "version": "0.1.12",
+  "identifier": "io.mouban.desktop",
   "build": {
-    "frontendDist": "../src"
+    "frontendDist": [
+      "../src/index.html",
+      "../src/styles.css",
+      "../src/main.js",
+      "../src/fullscreen.html",
+      "../src/water-reminder.html",
+      "../src/water-errors.js",
+      "../src/encouragement.js",
+      "../src/desktop-pet.html",
+      "../src/desktop-pet-caption.html",
+      "../src/desktop-pet.css",
+      "../src/desktop-pet.js",
+      "../src/desktop-pet-motion.js",
+      "../src/plush-spirit-idle.png",
+      "../src/plush-spirit.png",
+      "../src/plush-spirit-carried.png",
+      "../src/plush-spirit-actions.png",
+      "../src/brand.svg"
+    ]
   },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "EyeCare",
+        "title": "Mouban",
         "label": "main",
-        "width": 420,
-        "height": 680,
+        "create": false,
+        "width": 480,
+        "height": 820,
         "minWidth": 380,
-        "minHeight": 600,
+        "minHeight": 640,
         "resizable": true,
         "visible": false,
         "center": true
@@ -27,7 +46,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -37,13 +58,21 @@
     ],
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "languages": [
+          "SimpChinese"
+        ],
+        "displayLanguageSelector": false
       }
+    },
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../NOTICE": "NOTICE"
     }
   },
   "plugins": {
     "webview": {
-      "dataDirectory": "eyecare-webview"
+      "dataDirectory": "mouban-webview"
     }
   }
 }

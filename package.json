@@ -1,7 +1,7 @@
 {
-  "name": "eye-care",
+  "name": "mouban",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.1.12",
   "type": "module",
   "scripts": {
     "tauri": "tauri",
@@ -14,5 +14,7 @@
   "dependencies": {
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-autostart": "^2.5.1"
-  }
+  },
+  "description": "Mouban · 喝水护眼与桌面陪伴",
+  "license": "Apache-2.0"
 }

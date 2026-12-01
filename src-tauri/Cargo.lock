@@ -1135,33 +1135,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "eye-care"
-version = "0.2.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "cocoa",
- "dirs 5.0.1",
- "env_logger",
- "log",
- "reqwest 0.12.28",
- "ring",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tauri-plugin-store",
- "tokio",
- "urlencoding",
- "windows 0.58.0",
- "x11",
-]
-
-[[package]]
 name = "fastrand"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2434,6 +2407,35 @@ dependencies = [
  "libc",
  "wasi 0.11.1+wasi-snapshot-preview1",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mouban"
+version = "0.1.12"
+dependencies = [
+ "auto-launch",
+ "base64 0.22.1",
+ "chrono",
+ "cocoa",
+ "dirs 5.0.1",
+ "env_logger",
+ "log",
+ "reqwest 0.12.28",
+ "ring",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-store",
+ "tokio",
+ "urlencoding",
+ "windows 0.58.0",
+ "x11",
 ]
 
 [[package]]
@@ -4406,6 +4408,22 @@ dependencies = [
  "thiserror 2.0.18",
  "url",
  "windows 0.61.3",
+ "zbus",
+]
+
+[[package]]
+name = "tauri-plugin-single-instance"
+version = "2.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3214becf9ef5783c0ae99a3bb25adf5353a7a16ebf53e74b909e29205735c6c"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "windows-sys 0.60.2",
  "zbus",
 ]
 

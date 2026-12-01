@@ -1,11 +1,134 @@
+// Modified for Mouban (2026): independent branding, desktop companion, reminder interaction and startup reliability.
 use log::{error, info};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::idle::SkipRecord;
+use crate::idle::{FullscreenTrigger, SkipRecord};
+
+enum BreakWindowRequest {
+    Manual,
+    Prepared(FullscreenTrigger),
+}
+
+static BREAK_WINDOW_REQUEST: Mutex<Option<(AppHandle, BreakWindowRequest)>> = Mutex::new(None);
+static BREAK_WINDOW_WORKER: AtomicBool = AtomicBool::new(false);
+static BREAK_WINDOW: Mutex<Option<(u64, WebviewWindow)>> = Mutex::new(None);
+
+/// Native callbacks only enqueue. One worker owns AI preparation and window
+/// creation, so a second request never builds the same label concurrently.
+pub fn request_manual_break(app: &AppHandle) {
+    queue_break_window(app, BreakWindowRequest::Manual);
+}
+
+pub fn request_prepared_break(app: &AppHandle, request: FullscreenTrigger) {
+    queue_break_window(app, BreakWindowRequest::Prepared(request));
+}
+
+fn queue_break_window(app: &AppHandle, request: BreakWindowRequest) {
+    let mut pending = BREAK_WINDOW_REQUEST
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    // A late automatic reminder must not overwrite an explicit rest request.
+    if !matches!(pending.as_ref(), Some((_, BreakWindowRequest::Manual)))
+        || matches!(request, BreakWindowRequest::Manual)
+    {
+        *pending = Some((app.clone(), request));
+    }
+    if BREAK_WINDOW_WORKER.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if let Err(error) = std::thread::Builder::new()
+        .name("mouban-rest-window".into())
+        .spawn(run_break_window_worker)
+    {
+        BREAK_WINDOW_WORKER.store(false, Ordering::Release);
+        error!("Cannot start rest window worker: {}", error);
+    }
+}
+
+fn run_break_window_worker() {
+    loop {
+        let next = {
+            let mut pending = BREAK_WINDOW_REQUEST
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            match pending.take() {
+                Some(request) => request,
+                None => {
+                    BREAK_WINDOW_WORKER.store(false, Ordering::Release);
+                    return;
+                }
+            }
+        };
+        let (app, request) = next;
+        let request = match request {
+            BreakWindowRequest::Prepared(request) => request,
+            BreakWindowRequest::Manual => {
+                let session_id = crate::idle::start_manual_break();
+                let eye_health = crate::idle::get_eye_health();
+                let skip_count = crate::idle::get_skip_count();
+                let severity = crate::idle::calculate_severity(skip_count, eye_health);
+                let (ai_title, ai_main_text, ai_sub_text, ai_interaction) =
+                    crate::idle::generate_ai_content(
+                        &app,
+                        severity,
+                        eye_health,
+                        skip_count,
+                        crate::idle::get_continuous_work_seconds() / 60,
+                    );
+                FullscreenTrigger {
+                    session_id,
+                    forced: false,
+                    severity,
+                    eye_health,
+                    skip_history: crate::idle::get_skip_history(),
+                    total_skipped_seconds: crate::idle::get_total_skipped_seconds(),
+                    ai_title,
+                    ai_main_text,
+                    ai_sub_text,
+                    ai_interaction,
+                }
+            }
+        };
+        crate::idle::with_break_session(
+            request.session_id,
+            || {
+                show_fullscreen_window(
+                    &app,
+                    request.session_id,
+                    request.forced,
+                    request.severity,
+                    request.eye_health,
+                    &request.skip_history,
+                    request.total_skipped_seconds,
+                    request.ai_title.as_deref(),
+                    request.ai_main_text.as_deref(),
+                    request.ai_sub_text.as_deref(),
+                    request.ai_interaction.as_deref(),
+                )
+            },
+            |window| discard_break_window(request.session_id, window),
+        );
+    }
+}
+
+fn discard_break_window(session_id: u64, window: WebviewWindow) {
+    {
+        let mut current = BREAK_WINDOW
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if current.as_ref().is_some_and(|(id, _)| *id == session_id) {
+            current.take();
+        }
+    }
+    let _ = window.destroy();
+}
 
 /// Simple base64url encode (no padding, URL-safe)
 fn base64_encode(input: &str) -> String {
@@ -14,7 +137,7 @@ fn base64_encode(input: &str) -> String {
 }
 
 pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出程序", true, None::<&str>)?;
     let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause", "暂停监控", true, None::<&str>)?;
@@ -25,11 +148,20 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     let menu = Menu::with_items(
         app,
-        &[&pause, &rest, &drink_water, &sep1, &settings, &show, &sep2, &quit],
+        &[
+            &pause,
+            &rest,
+            &drink_water,
+            &sep1,
+            &settings,
+            &show,
+            &sep2,
+            &quit,
+        ],
     )?;
 
     let _tray = TrayIconBuilder::with_id("main-tray")
-        .tooltip("EyeCare - 监控中 | 眼睛生命值: 100%")
+        .tooltip("Mouban - 监控中 | 眼睛生命值: 100%")
         .icon(app.default_window_icon().unwrap().clone())
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -39,51 +171,36 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 app.exit(0);
             }
             "show" => {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+                crate::main_window::request_show_from_callback(app);
             }
             "settings" => {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+                crate::main_window::request_show_from_callback(app);
+                let _ = app.emit("show-settings", ());
             }
             "pause" => {
-                if let Some(state) = app.try_state::<crate::AppState>() {
-                    let mut config = state.config.lock().unwrap();
-                    config.run_in_tray = !config.run_in_tray;
-                    let is_paused = !config.run_in_tray;
-                    let _ = config.save();
-
-                    let eye_health = crate::idle::get_eye_health();
-                    let tooltip = if is_paused {
-                        "EyeCare - 已暂停".to_string()
-                    } else {
-                        format!("EyeCare - 监控中 | 眼睛生命值: {}%", eye_health)
-                    };
-                    if let Some(tray) = app.tray_by_id("main-tray") {
-                        let _ = tray.set_tooltip(Some(tooltip.as_str()));
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    match crate::idle::toggle_pause(&app) {
+                        Ok(paused) => info!("Tray menu toggle pause: {}", paused),
+                        Err(error) => error!("Failed to toggle pause: {}", error),
                     }
-
-                    crate::idle::set_paused(is_paused);
-                    info!("Tray menu toggle pause: {}", is_paused);
-                }
+                });
             }
             "rest" => {
-                let eye_health = crate::idle::get_eye_health();
-                let skip_count = crate::idle::get_skip_count();
-                let severity = crate::idle::calculate_severity(skip_count, eye_health);
-                let skip_history = crate::idle::get_skip_history();
-                let total_skipped = crate::idle::get_total_skipped_seconds();
-                let work_minutes = crate::idle::get_continuous_work_seconds() / 60;
-                let (ai_title, ai_main, ai_sub, ai_inter) = crate::idle::generate_ai_content(app, severity, eye_health, skip_count, work_minutes);
-                show_fullscreen_window(app, false, severity, eye_health, &skip_history, total_skipped, ai_title.as_deref(), ai_main.as_deref(), ai_sub.as_deref(), ai_inter.as_deref());
+                request_manual_break(app);
             }
             "drink_water" => {
-                let status = crate::water::record_drink(app, 250);
-                info!("Water recorded from tray: {}ml total", status.total_ml);
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    match crate::water::drink_one_cup(&app) {
+                        Ok(status) => {
+                            info!("Water recorded from tray: {}ml total", status.total_ml)
+                        }
+                        Err(error) => {
+                            log::error!("Could not save water record from tray: {}", error)
+                        }
+                    }
+                });
             }
             _ => {}
         })
@@ -95,10 +212,7 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             } = event
             {
                 let app = tray.app_handle();
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+                crate::main_window::request_show_from_callback(app);
             }
         })
         .build(app)?;
@@ -110,6 +224,7 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 /// Show the fullscreen break page with severity and eye health context.
 pub fn show_fullscreen_window(
     app: &AppHandle,
+    session_id: u64,
     forced: bool,
     severity: u32,
     eye_health: u32,
@@ -119,25 +234,42 @@ pub fn show_fullscreen_window(
     ai_main_text: Option<&str>,
     ai_sub_text: Option<&str>,
     ai_interaction: Option<&str>,
-) {
-    if let Some(window) = app.get_webview_window("fullscreen") {
-        let _ = window.show();
-        let _ = window.set_focus();
-        return;
+) -> Option<WebviewWindow> {
+    let previous = BREAK_WINDOW
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .take();
+    if let Some((previous_id, window)) = previous {
+        if previous_id == session_id {
+            let _ = window.show();
+            let _ = window.set_focus();
+            *BREAK_WINDOW
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = Some((session_id, window.clone()));
+            return Some(window);
+        }
+        let _ = window.destroy();
+    }
+    // Destroy is queued. Wait on the worker until the old fixed label is gone.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while app.get_webview_window("fullscreen").is_some() {
+        if Instant::now() >= deadline || !crate::idle::is_current_break(session_id) {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(25));
     }
 
-    let (theme_color, break_duration) =
-        if let Some(state) = app.try_state::<crate::AppState>() {
-            match state.config.try_lock() {
-                Ok(config) => (config.theme_color.clone(), config.break_duration),
-                Err(_) => {
-                    info!("Config lock busy, using defaults");
-                    ("#E8F4F8".to_string(), 30)
-                }
+    let (theme_color, break_duration) = if let Some(state) = app.try_state::<crate::AppState>() {
+        match state.config.try_lock() {
+            Ok(config) => (config.theme_color.clone(), config.break_duration),
+            Err(_) => {
+                info!("Config lock busy, using defaults");
+                ("#E8F4F8".to_string(), 30)
             }
-        } else {
-            ("#E8F4F8".to_string(), 30)
-        };
+        }
+    } else {
+        ("#E8F4F8".to_string(), 30)
+    };
 
     // Serialize skip history for URL parameter
     let history_json = serde_json::to_string(skip_history).unwrap_or_else(|_| "[]".to_string());
@@ -152,10 +284,10 @@ pub fn show_fullscreen_window(
 
     // Build URL with AI params
     let mut url = format!(
-        "fullscreen.html?duration={}&theme={}&forced={}&severity={}&eye_health={}&skip_history={}&total_skipped={}",
-        break_duration, effective_theme, forced, severity, eye_health,
+        "fullscreen.html?duration={}&theme={}&forced={}&severity={}&eye_health={}&skip_history={}&total_skipped={}&session_id={}",
+        break_duration, urlencoding::encode(&effective_theme), forced, severity, eye_health,
         history_encoded,
-        total_skipped_seconds
+        total_skipped_seconds, session_id
     );
 
     // Add AI parameters if available
@@ -169,25 +301,72 @@ pub fn show_fullscreen_window(
         url.push_str(&format!("&ai_sub_text={}", urlencoding::encode(sub_text)));
     }
     if let Some(interaction) = ai_interaction {
-        url.push_str(&format!("&ai_interaction={}", urlencoding::encode(interaction)));
+        url.push_str(&format!(
+            "&ai_interaction={}",
+            urlencoding::encode(interaction)
+        ));
     }
 
     let url = WebviewUrl::App(url.into());
 
     match WebviewWindowBuilder::new(app, "fullscreen", url)
-        .title("EyeCare - 休息一下")
+        .title("Mouban - 休息一下")
         .fullscreen(true)
         .always_on_top(true)
         .focused(true)
         .build()
     {
         Ok(window) => {
-            info!("Fullscreen window created (forced: {}, severity: {}, eye_health: {}, ai: {})", 
-                forced, severity, eye_health, ai_main_text.is_some());
+            let close_app = app.clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    // Native X / Alt+F4 follows the same postponement semantics.
+                    let app = close_app.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ = crate::snooze_break_internal(&app, 5, Some(session_id));
+                    });
+                }
+            });
+            info!(
+                "Fullscreen window created (forced: {}, severity: {}, eye_health: {}, ai: {})",
+                forced,
+                severity,
+                eye_health,
+                ai_main_text.is_some()
+            );
             let _ = window.set_focus();
+            *BREAK_WINDOW
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = Some((session_id, window.clone()));
+            Some(window)
         }
         Err(e) => {
             error!("Failed to create fullscreen window: {}", e);
+            None
         }
     }
+}
+
+/// Destroy bypasses CloseRequested. Capture only an invalidated registered
+/// window; a delayed cleanup must not close a newer valid session.
+pub fn close_fullscreen_windows(_app: &AppHandle) {
+    let stale = {
+        let mut current = BREAK_WINDOW
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if current
+            .as_ref()
+            .is_some_and(|(id, _)| !crate::idle::is_current_break(*id))
+        {
+            current.take()
+        } else {
+            None
+        }
+    };
+    if let Some((_, window)) = stale {
+        let _ = window.destroy();
+    }
+    // An in-flight build is not in the registry above yet. Its final session
+    // check destroys its own handle; a newer valid reminder is left intact.
 }

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mouban · 毛绒精灵</title>
+  <link rel="stylesheet" href="desktop-pet.css">
+</head>
+<body>
+  <img id="sprite-source" src="plush-spirit.png" alt="" hidden>
+  <img id="carried-source" src="plush-spirit-carried.png" alt="" hidden>
+  <img id="actions-source" src="plush-spirit-actions.png" alt="" hidden>
+  <button id="spirit" class="spirit" type="button" aria-label="点一下摸摸头，双击蹦一下，横着拖动小跑，向上拖动拎起，右键更多" title="点一下摸摸头 · 双击蹦一下 · 横着拖小跑 · 向上拎起来">
+    <span class="character" aria-hidden="true"></span>
+    <span class="heart" aria-hidden="true">♡</span>
+    <span class="sleep-mark" aria-hidden="true">z z</span>
+  </button>
+  <div id="pet-menu" class="pet-menu" role="menu" hidden>
+    <button data-action="petting" role="menuitem">♡ 摸摸头</button>
+    <button data-action="rolling" role="menuitem">✦ 打个滚</button>
+    <button data-action="dancing" role="menuitem">♫ 跳个小舞</button>
+    <button data-action="stretching" role="menuitem">☀ 伸个懒腰</button>
+    <button id="toggle-roaming" role="menuitemcheckbox" aria-checked="true">✓ 自由走动</button>
+    <hr>
+    <button id="open-main" role="menuitem">打开 Mouban</button>
+    <button id="hide-pet" role="menuitem">隐藏桌宠</button>
+    <button id="quit-app" role="menuitem">退出 Mouban</button>
+  </div>
+  <script type="module" src="desktop-pet.js"></script>
+</body>
+</html>

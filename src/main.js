@@ -1,16 +1,10 @@
-// Autostart plugin - loaded dynamically with fallback
-let enableAutostart = async () => {};
-let disableAutostart = async () => {};
-let isAutostartEnabled = async () => false;
+// Modified for Mouban (2026): independent branding, desktop companion, reminder interaction and startup reliability.
+import { waterWriteErrorMessage } from "./water-errors.js";
+import { chooseEncouragement } from "./encouragement.js";
 
-try {
-  const autostartModule = await import('@tauri-apps/plugin-autostart');
-  enableAutostart = autostartModule.enable;
-  disableAutostart = autostartModule.disable;
-  isAutostartEnabled = autostartModule.isEnabled;
-} catch (e) {
-  console.warn('Autostart plugin not available:', e);
-}
+// This app serves static ES modules, so call the installed plugin directly.
+const enableAutostart = () => invoke('enable_autostart');
+const disableAutostart = () => invoke('plugin:autostart|disable');
 
 // Tauri API - with fallback
 const getTauriApi = () => {
@@ -36,17 +30,30 @@ const listen = async (...args) => {
 // State
 let config = null;
 let isPaused = false;
+let displayPaused = false;
 let eyeHealth = 100;
 let severity = 1;
 let continuousWorkSeconds = 0;
 let nextReminderSeconds = 0;
+let snoozeRemainingSeconds = 0;
+let statusReceivedAt = 0;
+let feedbackTimeout;
+let savingSettings = Promise.resolve();
 
 // Water state
 let waterConfig = null;
 let waterNextReminder = 0;
+let savingWaterSettings = Promise.resolve();
+let editingWaterGoal = false;
+let savingWaterGoal = false;
+let waterGoalBase;
+let waterGoalRevision = 0;
 
 // Pet state
 let petData = null;
+let desktopPetState = null;
+let changingDesktopPet = false;
+let desktopPetStateVersion = 0;
 
 // Initialize
 window.addEventListener("DOMContentLoaded", async () => {
@@ -55,16 +62,17 @@ window.addEventListener("DOMContentLoaded", async () => {
     await loadWaterConfig();
     await loadPetState();
     setupEventListeners();
-    setupIdleListener();
-    setupNotificationListener();
-    setupFullscreenListener();
-    setupResumeListener();
-    setupWaterNotificationListener();
+    await setupFullscreenListener();
+    await setupIdleListener();
+    await setupNotificationListener();
+    await setupResumeListener();
+    await setupWaterNotificationListener();
     updateStatus();
     startLocalCountdown();
     startWaterCountdown();
   } catch (e) {
     console.error("Failed to initialize:", e);
+    showFeedback("连接程序失败，请重新打开 Mouban。", true);
   }
 });
 
@@ -74,17 +82,7 @@ async function loadConfig() {
     isPaused = !config.run_in_tray;
     applyConfigToUI();
     
-    // Initialize autostart based on saved config
-    try {
-      const currentlyEnabled = await isAutostartEnabled();
-      if (config.auto_start && !currentlyEnabled) {
-        await enableAutostart();
-      } else if (!config.auto_start && currentlyEnabled) {
-        await disableAutostart();
-      }
-    } catch (e) {
-      console.error("Failed to sync autostart state:", e);
-    }
+    // Change OS autostart only when the user changes its switch.
   } catch (e) {
     console.error("Failed to load config:", e);
   }
@@ -98,9 +96,6 @@ function applyConfigToUI() {
   
   document.getElementById("break-duration").value = config.break_duration;
   document.getElementById("break-duration-value").textContent = `${config.break_duration}秒`;
-  
-  document.getElementById("max-skips").value = config.max_skips_per_day;
-  document.getElementById("max-skips-value").textContent = `${config.max_skips_per_day}次`;
   
   document.getElementById("auto-start").checked = config.auto_start;
   
@@ -138,15 +133,58 @@ async function loadPetState() {
   }
 }
 
+function updateDesktopPetUI(state = desktopPetState) {
+  if (state) {
+    if (desktopPetState && state.revision < desktopPetState.revision) return;
+    desktopPetState = state;
+    desktopPetStateVersion += 1;
+  }
+  const toggle = document.getElementById("toggle-desktop-pet");
+  const pending = changingDesktopPet || desktopPetState?.pending;
+  const visible = desktopPetState?.visible ?? false;
+  toggle.textContent = pending ? "处理中…" : visible ? "隐藏桌宠" : "显示桌宠";
+  toggle.disabled = Boolean(pending || !desktopPetState);
+  toggle.setAttribute("aria-pressed", String(visible));
+  toggle.setAttribute("aria-busy", String(Boolean(pending)));
+  if (desktopPetState && config) config.desktop_pet = { enabled: desktopPetState.enabled };
+}
+
+async function refreshDesktopPetState() {
+  const version = desktopPetStateVersion;
+  try {
+    const state = await invoke("get_desktop_pet_state");
+    if (version === desktopPetStateVersion) updateDesktopPetUI(state);
+  } catch (error) {
+    console.error("Could not read desktop companion state:", error);
+    showFeedback("桌宠状态暂时未连接，重新打开窗口可重试。", true);
+  }
+}
+
 function updatePetUI() {
   if (!petData) return;
   
-  const moodEmoji = petData.mood > 70 ? "😊" : petData.mood > 40 ? "😐" : "😢";
   document.getElementById("header-pet-info").textContent = 
-    `${petData.name || "小萌"} ${moodEmoji} ${petData.mood || 100}`;
+    `${petData.name || "小瞳"} · 陪你喝水和休息`;
+  updateDesktopPetUI();
 }
 
 function setupEventListeners() {
+  document.querySelectorAll(".page-tab").forEach(button => {
+    button.addEventListener("click", () => selectPage(button.dataset.view));
+  });
+  document.querySelectorAll("[data-snooze]").forEach(button => {
+    button.addEventListener("click", () => snoozeBreak(Number(button.dataset.snooze)));
+  });
+  const petAvatar = document.getElementById("pet-avatar-header");
+  petAvatar.setAttribute("role", "button");
+  petAvatar.setAttribute("tabindex", "0");
+  petAvatar.setAttribute("aria-label", "与休息伙伴打招呼");
+  petAvatar.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      petInteract();
+    }
+  });
   // 基础设置 - 自动保存
   document.getElementById("idle-threshold").addEventListener("input", (e) => {
     document.getElementById("idle-threshold-value").textContent = `${e.target.value}分钟`;
@@ -157,11 +195,6 @@ function setupEventListeners() {
     document.getElementById("break-duration-value").textContent = `${e.target.value}秒`;
   });
   document.getElementById("break-duration").addEventListener("change", saveConfigAuto);
-  
-  document.getElementById("max-skips").addEventListener("input", (e) => {
-    document.getElementById("max-skips-value").textContent = `${e.target.value}次`;
-  });
-  document.getElementById("max-skips").addEventListener("change", saveConfigAuto);
   
   document.getElementById("auto-start").addEventListener("change", saveConfigAuto);
   
@@ -213,6 +246,28 @@ function setupEventListeners() {
   document.getElementById("toggle-pause").addEventListener("click", togglePause);
   document.getElementById("test-break").addEventListener("click", testBreak);
   document.getElementById("drink-water-btn").addEventListener("click", drinkWater);
+  document.getElementById("toggle-desktop-pet").addEventListener("click", async event => {
+    if (changingDesktopPet || !desktopPetState) return;
+    changingDesktopPet = true;
+    const enabled = !desktopPetState.visible;
+    updateDesktopPetUI();
+    try {
+      const state = await invoke("set_desktop_pet_enabled", { enabled });
+      updateDesktopPetUI(state);
+      if (state.error || state.visible !== enabled) throw new Error(state.error || "Desktop pet window did not change");
+      showFeedback(enabled ? "小瞳来了：点一下摸摸头，横着拖会小跑，向上拖会拎起来。" : "桌宠已隐藏，提醒继续运行。");
+    } catch (error) {
+      console.error("Could not change desktop companion:", error);
+      showFeedback("暂时无法调整桌宠，请重试。", true);
+      try { updateDesktopPetUI(await invoke("get_desktop_pet_state")); }
+      catch (stateError) { console.error("Could not read desktop companion state:", stateError); }
+    } finally {
+      changingDesktopPet = false;
+      updateDesktopPetUI();
+    }
+  });
+  document.getElementById("next-encouragement").addEventListener("click", nextEncouragement);
+  nextEncouragement();
   
   // 宠物互动
   document.getElementById("pet-avatar-header").addEventListener("click", petInteract);
@@ -229,25 +284,22 @@ function setupEventListeners() {
   document.getElementById("water-interval").addEventListener("change", saveWaterConfig);
   
   document.getElementById("water-goal").addEventListener("input", (e) => {
+    if (!editingWaterGoal) waterGoalBase = waterConfig.daily_goal_ml;
+    editingWaterGoal = true;
+    waterGoalRevision += 1;
     document.getElementById("water-goal-value").textContent = `${e.target.value}ml`;
     document.getElementById("water-goal-display").textContent = e.target.value;
   });
-  document.getElementById("water-goal").addEventListener("change", saveWaterConfig);
-  
-  document.getElementById("water-cup").addEventListener("input", (e) => {
-    document.getElementById("water-cup-value").textContent = `${e.target.value}ml`;
-  });
-  document.getElementById("water-cup").addEventListener("change", saveWaterConfig);
+  document.getElementById("water-goal").addEventListener("change", saveWaterGoal);
   
   document.getElementById("water-cup-general").addEventListener("input", (e) => {
     document.getElementById("water-cup-general-value").textContent = `${e.target.value}ml`;
-    document.getElementById("water-cup").value = e.target.value;
-    document.getElementById("water-cup-value").textContent = `${e.target.value}ml`;
   });
   document.getElementById("water-cup-general").addEventListener("change", saveWaterConfig);
   
   document.getElementById("water-start-hour").addEventListener("change", saveWaterConfig);
   document.getElementById("water-end-hour").addEventListener("change", saveWaterConfig);
+  document.getElementById("water-preview-btn").addEventListener("click", previewWaterReminder);
 }
 
 function toggleAiConfig(show) {
@@ -393,15 +445,22 @@ function getAppIcon(appName) {
 
 function renderWhitelist() {
   const container = document.getElementById("whitelist-apps");
+  document.getElementById("whitelist-count").textContent = `${whitelistApps.length} 个`;
+  const previewApps = whitelistApps.slice(0, 3);
+  document.getElementById("whitelist-preview").innerHTML = previewApps.map(app => `<span>${getAppIcon(app)}</span>`).join("");
+  const previewNames = document.getElementById("whitelist-preview-names");
+  previewNames.textContent = previewApps.length ? `${previewApps.join("、")}${whitelistApps.length > 3 ? "等" : ""}` : "还没有添加应用";
+  previewNames.title = whitelistApps.join("、");
   if (whitelistApps.length === 0) {
-    container.innerHTML = '<span class="whitelist-empty-hint">暂无白名单应用，推荐添加会议和通讯类应用</span>';
+    container.innerHTML = '<p class="whitelist-empty-hint">添加开会、演示时不希望被打断的应用。<br>名单为空时，提醒照常进行。</p>';
     return;
   }
   container.innerHTML = whitelistApps.map((app, index) => `
-    <span class="whitelist-tag" data-index="${index}" title="${escapeHtml(app)}">
+    <div class="whitelist-tag" role="listitem" data-index="${index}" title="${escapeAttr(app)}">
+      <span class="whitelist-app-icon" aria-hidden="true">${getAppIcon(app)}</span>
       <span class="app-name">${escapeHtml(app)}</span>
-      <button class="remove-btn" data-remove="${index}">×</button>
-    </span>
+      <button class="remove-btn" data-remove="${index}" type="button" aria-label="${escapeAttr(`移除 ${app}`)}">×</button>
+    </div>
   `).join("");
 }
 
@@ -420,6 +479,7 @@ function addWhitelistApp(appName) {
   const name = (appName || input.value).trim();
   if (name && !whitelistApps.some(a => a.toLowerCase() === name.toLowerCase())) {
     whitelistApps.push(name);
+    document.getElementById("whitelist-manager").open = true;
     renderWhitelist();
     saveConfigAuto();
   }
@@ -453,11 +513,11 @@ function showSuggestions(filter = "") {
     hasAny = true;
     html += `<div class="suggestions-category-label">${escapeHtml(group.category)}</div>`;
     for (const app of filteredApps) {
-      html += `<div class="whitelist-suggestion-item" data-app-name="${escapeAttr(app.name)}">
+      html += `<button class="whitelist-suggestion-item" data-app-name="${escapeAttr(app.name)}" type="button">
         <span class="suggestion-icon">${app.icon}</span>
         <span class="suggestion-name">${escapeHtml(app.name)}</span>
         <span class="suggestion-category">${escapeHtml(group.category)}</span>
-      </div>`;
+      </button>`;
     }
   }
 
@@ -476,6 +536,22 @@ function hideSuggestions() {
 function initWhitelistSuggestions() {
   const input = document.getElementById("whitelist-input");
   const suggestionsEl = document.getElementById("whitelist-suggestions");
+
+  document.getElementById("whitelist-add-btn").addEventListener("click", () => {
+    if (input.value.trim()) addWhitelistApp();
+    else { input.focus(); showSuggestions(); }
+  });
+  const manager = document.getElementById("whitelist-manager");
+  document.getElementById("whitelist-open-add").addEventListener("click", () => {
+    manager.open = true;
+    input.focus();
+  });
+  manager.addEventListener("toggle", () => {
+    if (!manager.open) hideSuggestions();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hideSuggestions();
+  });
 
   // 点击输入框时显示推荐
   input.addEventListener("focus", () => {
@@ -497,10 +573,10 @@ function initWhitelistSuggestions() {
   });
 
   // 事件委托：点击推荐项添加
-  suggestionsEl.addEventListener("mousedown", (e) => {
+  suggestionsEl.addEventListener("click", (e) => {
     const item = e.target.closest(".whitelist-suggestion-item");
     if (item) {
-      e.preventDefault(); // 阻止 input 失焦
+      e.preventDefault();
       const appName = item.getAttribute("data-app-name");
       if (appName) addWhitelistApp(appName);
     }
@@ -565,8 +641,16 @@ function toggleWaterConfig(show) {
   waterConfigEl.classList.toggle("hidden", !show);
 }
 
-async function saveConfigAuto() {
+function saveConfigAuto() {
+  savingSettings = savingSettings.then(saveSettings).catch(error => {
+    console.error("Failed to save settings:", error);
+    showFeedback("设置未保存，请重试。", true);
+  });
+}
+
+async function saveSettings() {
   if (!config) return;
+  config = await invoke("get_config");
   
   const autoStartEnabled = document.getElementById("auto-start").checked;
   
@@ -574,7 +658,6 @@ async function saveConfigAuto() {
     ...config,
     idle_threshold: parseInt(document.getElementById("idle-threshold").value),
     break_duration: parseInt(document.getElementById("break-duration").value),
-    max_skips_per_day: parseInt(document.getElementById("max-skips").value),
     auto_start: autoStartEnabled,
     theme_color: document.querySelector(".theme-btn.active")?.dataset.color || "#E8F4F8",
     whitelist_apps: whitelistApps,
@@ -590,52 +673,92 @@ async function saveConfigAuto() {
   };
   
   try {
-    await invoke("save_config", { newConfig });
-    config = newConfig;
-    
-    // Apply autostart setting to system
-    try {
+    // Avoid changing the OS startup registration on unrelated settings edits.
+    if (autoStartEnabled !== config.auto_start) {
       if (autoStartEnabled) {
         await enableAutostart();
       } else {
         await disableAutostart();
       }
-    } catch (e) {
-      console.error("Failed to set autostart:", e);
     }
+    await invoke("save_config", { newConfig });
+    config = await invoke("get_config");
+    applyIdleStatus(await invoke("get_status"));
+    showFeedback("已保存");
   } catch (e) {
     console.error("Failed to save config:", e);
+    showFeedback("设置未保存，请重试。", true);
+    await loadConfig();
   }
 }
 
 async function togglePause() {
-  isPaused = !isPaused;
+  const button = document.getElementById("toggle-pause");
+  button.disabled = true;
   try {
     await invoke("toggle_pause");
+    applyIdleStatus(await invoke("get_status"));
   } catch (e) {
     console.error("Failed to toggle pause:", e);
+    showFeedback("暂停状态未改变，请重试。", true);
+  } finally {
+    button.disabled = false;
   }
-  updateStatus();
+}
+
+async function snoozeBreak(minutes) {
+  const buttons = document.querySelectorAll("[data-snooze]");
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    const status = await invoke("snooze_break", { minutes });
+    applyIdleStatus(status);
+    showFeedback(`${minutes} 分钟后再提醒，先忙手头的事。`);
+  } catch (error) {
+    console.error("Failed to snooze:", error);
+    showFeedback("未能延后提醒，请重试。", true);
+  } finally {
+    buttons.forEach(button => { button.disabled = false; });
+  }
+}
+
+function nextEncouragement() {
+  const text = document.getElementById("encouragement-text");
+  text.textContent = chooseEncouragement("home", text.textContent);
+}
+
+function showFeedback(message, persistent = false) {
+  const feedback = document.getElementById("feedback");
+  clearTimeout(feedbackTimeout);
+  feedback.textContent = message;
+  feedback.classList.remove("hidden");
+  feedbackTimeout = setTimeout(() => feedback.classList.add("hidden"), persistent ? 6500 : 2600);
 }
 
 async function testBreak() {
+  const button = document.getElementById("test-break");
+  button.disabled = true;
   try {
     await invoke("show_fullscreen", { 
       forced: false, 
       severity: 1, 
-      eye_health: 100,
-      skip_history_json: null,
-      total_skipped_seconds: 0
+      eyeHealth,
+      skipHistoryJson: null,
+      totalSkippedSeconds: 0
     });
   } catch (e) {
     console.error("Failed to test break:", e);
+    showFeedback("未能打开休息页，请重试。", true);
+  } finally {
+    button.disabled = false;
   }
 }
 
 async function petInteract() {
   try {
-    petData = await invoke("pet_interact");
+    await invoke("pet_interact");
+    petData = await invoke("get_pet_state");
     updatePetUI();
+    showFeedback(`${petData.name || "小萌"} 收到你的招呼了。`);
   } catch (e) {
     console.error("Failed to interact with pet:", e);
   }
@@ -647,68 +770,70 @@ function updateStatus() {
   const toggleBtn = document.getElementById("toggle-pause");
 
   if (isPaused) {
-    statusText.textContent = "已暂停";
+    statusText.textContent = "本次已暂停";
     statusDot.classList.remove("active");
     toggleBtn.textContent = "开始";
+  } else if (displayPaused) {
+    statusText.textContent = "屏幕休眠 · 自动暂停";
+    statusDot.classList.remove("active");
+    toggleBtn.textContent = "暂停";
   } else {
-    statusText.textContent = "运行中";
+    statusText.textContent = snoozeRemainingSeconds > 0 ? "已延后提醒" : "提醒已开启";
     statusDot.classList.add("active");
     toggleBtn.textContent = "暂停";
   }
+  document.getElementById("reminder-label").textContent = isPaused ? "下次亮屏后自动恢复" : displayPaused ? "亮屏并解锁后继续计时" : snoozeRemainingSeconds > 0 ? "稍后提醒倒计时" : "距离下一次休息";
+  document.getElementById("snooze-caption").textContent = isPaused ? "手动暂停只在本次亮屏期间生效。" : snoozeRemainingSeconds > 0 ? "到时会再提醒，也可以继续延后。" : "手头有事，就把提醒稍后一点。";
+  renderCountdown();
 }
 
 // ==================== 空闲状态监听 ====================
 
 async function setupIdleListener() {
-  await listen("idle-status", (event) => {
-    const status = event.payload;
-    eyeHealth = status.eye_health || 100;
-    severity = status.severity || 1;
-    continuousWorkSeconds = status.continuous_work_seconds || 0;
-    nextReminderSeconds = status.next_reminder_seconds || 0;
-
-    document.getElementById("eye-health").textContent = `${eyeHealth}%`;
-    document.getElementById("break-count").textContent = status.skip_count_today || 0;
-    
-    // 更新宠物状态
-    if (status.pet) {
-      petData = status.pet;
-      updatePetUI();
-    }
+  await listen("pet-updated", event => { petData = event.payload; updatePetUI(); });
+  await listen("desktop-pet-changed", event => {
+    updateDesktopPetUI(event.payload);
   });
+  await refreshDesktopPetState();
+  window.addEventListener("focus", refreshDesktopPetState);
+  await listen("idle-status", event => applyIdleStatus(event.payload));
 
   try {
-    const status = await invoke("get_status");
-    eyeHealth = status.eye_health || 100;
-    continuousWorkSeconds = status.continuous_work_seconds || 0;
-    nextReminderSeconds = status.next_reminder_seconds || 0;
-    
-    // 更新 UI
-    document.getElementById("eye-health").textContent = `${eyeHealth}%`;
-    document.getElementById("break-count").textContent = status.skip_count_today || 0;
+    applyIdleStatus(await invoke("get_status"));
   } catch (e) {
     console.error("Failed to get status:", e);
   }
 }
 
+function applyIdleStatus(status) {
+  isPaused = status.paused;
+  displayPaused = Boolean(status.display_paused);
+  eyeHealth = status.eye_health ?? 100;
+  severity = status.severity ?? 1;
+  continuousWorkSeconds = status.continuous_work_seconds ?? 0;
+  nextReminderSeconds = status.next_reminder_seconds ?? 0;
+  snoozeRemainingSeconds = status.snooze_remaining_seconds ?? 0;
+  statusReceivedAt = Date.now();
+  document.getElementById("eye-health").textContent = `${eyeHealth}%`;
+  document.getElementById("break-count").textContent = status.break_count_today ?? config?.break_count_today ?? 0;
+  if (status.pet) {
+    petData = status.pet;
+    updatePetUI();
+  }
+  updateStatus();
+}
+
+function renderCountdown() {
+  // Interpolate only until the next backend tick; sleep/resume cannot invent work time.
+  const elapsed = isPaused || displayPaused || !statusReceivedAt ? 0 : Math.min(10, Math.floor((Date.now() - statusReceivedAt) / 1000));
+  const work = continuousWorkSeconds + elapsed;
+  const remaining = Math.max(0, nextReminderSeconds - elapsed);
+  document.getElementById("continuous-work-time").textContent = `${Math.floor(work / 60)}分${work % 60}秒`;
+  document.getElementById("next-reminder").textContent = isPaused ? "已暂停" : displayPaused ? "自动暂停" : remaining > 0 ? `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}` : "稍作休息";
+}
+
 function startLocalCountdown() {
-  setInterval(() => {
-    if (!isPaused) {
-      continuousWorkSeconds++;
-      const workMinutes = Math.floor(continuousWorkSeconds / 60);
-      const workSeconds = continuousWorkSeconds % 60;
-      document.getElementById("continuous-work-time").textContent = `${workMinutes}分${workSeconds}秒`;
-      
-      if (nextReminderSeconds > 0) {
-        nextReminderSeconds--;
-        const remMin = Math.floor(nextReminderSeconds / 60);
-        const remSec = nextReminderSeconds % 60;
-        document.getElementById("next-reminder").textContent = `${remMin}分${remSec}秒`;
-      } else {
-        document.getElementById("next-reminder").textContent = "即将提醒";
-      }
-    }
-  }, 1000);
+  setInterval(renderCountdown, 1000);
 }
 
 // ==================== 喝水提醒 ====================
@@ -746,8 +871,8 @@ function applyWaterConfigToUI() {
   document.getElementById("water-goal").value = waterConfig.daily_goal_ml;
   document.getElementById("water-goal-value").textContent = `${waterConfig.daily_goal_ml}ml`;
   document.getElementById("water-goal-display").textContent = waterConfig.daily_goal_ml;
-  document.getElementById("water-cup").value = cupVal;
-  document.getElementById("water-cup-value").textContent = `${cupVal}ml`;
+  document.getElementById("water-goal").disabled = savingWaterGoal;
+  document.getElementById("water-goal").title = waterConfig.workbench_path ? "目标与手机工作台同步，两端都可以调整。" : "";
   document.getElementById("water-start-hour").value = waterConfig.start_hour;
   document.getElementById("water-end-hour").value = waterConfig.end_hour;
 }
@@ -803,7 +928,7 @@ async function saveWaterConfig() {
   const newConfig = {
     enabled: document.getElementById("water-enabled").checked,
     interval_minutes: parseInt(document.getElementById("water-interval").value),
-    daily_goal_ml: parseInt(document.getElementById("water-goal").value),
+    daily_goal_ml: waterConfig.daily_goal_ml,
     cup_size_ml: cupSize,
     sound_enabled: waterConfig.sound_enabled,
     start_hour: parseInt(document.getElementById("water-start-hour").value),
@@ -812,33 +937,94 @@ async function saveWaterConfig() {
     schedule_enabled: currentWaterMode === "schedule",
   };
   
+  savingWaterSettings = savingWaterSettings.then(async () => {
+    try {
+      await invoke("save_water_config", { newConfig });
+      waterConfig = await invoke("get_water_config");
+      await updateWaterStats();
+    } catch (e) {
+      console.error("Failed to save water config:", e);
+      showFeedback("喝水设置未保存，请重试。", true);
+    }
+  });
+  return savingWaterSettings;
+}
+
+async function saveWaterGoal() {
+  if (!waterConfig || savingWaterGoal) return;
+  const slider = document.getElementById("water-goal");
+  const goalMl = Number(slider.value);
+  const expectedGoalMl = waterGoalBase ?? waterConfig.daily_goal_ml;
+  editingWaterGoal = true;
+  savingWaterGoal = true;
+  slider.disabled = true;
+  savingWaterSettings = savingWaterSettings.then(async () => {
+    try {
+      waterConfig = await invoke("set_water_goal", { goalMl, expectedGoalMl });
+      showFeedback(waterConfig.workbench_path ? "目标已保存，手机同步后会显示。" : "每日目标已保存。");
+    } catch (error) {
+      console.error("Failed to save water goal:", error);
+      const reason = typeof error === "string" ? error.split("，恢复用待提交文件")[0] : "每日目标未保存，请重试。";
+      showFeedback(reason, true);
+      try { waterConfig = await invoke("get_water_config"); } catch { /* Keep the last confirmed goal. */ }
+    } finally {
+      editingWaterGoal = false;
+      waterGoalRevision += 1;
+      savingWaterGoal = false;
+      waterGoalBase = undefined;
+      slider.disabled = false;
+      slider.value = waterConfig.daily_goal_ml;
+      document.getElementById("water-goal-value").textContent = `${waterConfig.daily_goal_ml}ml`;
+      await updateWaterStats();
+    }
+  });
+  return savingWaterSettings;
+}
+
+async function previewWaterReminder() {
+  const button = document.getElementById("water-preview-btn");
+  button.disabled = true;
   try {
-    await invoke("save_water_config", { newConfig });
-    waterConfig = newConfig;
+    await savingWaterSettings;
+    await invoke("show_water_reminder");
+    showFeedback("提醒已显示在屏幕右下角。确认喝水会记录一杯。");
   } catch (e) {
-    console.error("Failed to save water config:", e);
+    console.error("Failed to preview water reminder:", e);
+    showFeedback("提醒未能打开，请重试。", true);
+  } finally {
+    button.disabled = false;
   }
 }
 
 async function drinkWater() {
+  const button = document.getElementById("drink-water-btn");
+  button.disabled = true;
+  let recorded = false;
   try {
     const status = await invoke("drink_one_cup");
-    waterConfig.stats = {
-      today_date: waterConfig.stats.today_date,
+    recorded = true;
+    if (waterConfig) waterConfig.stats = {
+      today_date: waterConfig.stats?.today_date,
       total_ml: status.total_ml,
       drink_count: status.drink_count,
       last_drink_time: status.last_drink_time,
       schedule_completed: status.schedule_slots ? 
         status.schedule_slots.map(s => s.completed) : 
-        (waterConfig.stats.schedule_completed || []),
+        (waterConfig.stats?.schedule_completed || []),
     };
-    updateWaterStats();
+    await updateWaterStats();
+    showFeedback(`已记录一杯，今天共 ${status.total_ml} ml。`);
   } catch (e) {
     console.error("Failed to record drink:", e);
+    await updateWaterStats();
+    showFeedback(recorded ? "饮水已经记录，界面更新失败，请重新打开 Mouban 查看。" : waterWriteErrorMessage(e), true);
+  } finally {
+    button.disabled = false;
   }
 }
 
 async function updateWaterStats() {
+  const goalRevision = waterGoalRevision;
   try {
     const status = await invoke("get_water_status");
     
@@ -855,6 +1041,7 @@ async function updateWaterStats() {
     
     // 进度条
     const progressFill = document.getElementById("water-progress-fill");
+    document.getElementById("water-progress-fill-interval").style.width = `${Math.min(100, status.progress_percent)}%`;
     if (status.schedule_enabled) {
       const percent = status.schedule_total_slots > 0 
         ? (status.schedule_completed_count / status.schedule_total_slots * 100) : 0;
@@ -863,7 +1050,6 @@ async function updateWaterStats() {
         `${status.schedule_completed_count}/${status.schedule_total_slots} 时段`;
     } else {
       progressFill.style.width = `${status.progress_percent}%`;
-      document.getElementById("water-goal-display").textContent = status.daily_goal_ml;
     }
     
     // 渲染排班列表
@@ -872,6 +1058,17 @@ async function updateWaterStats() {
     }
     
     waterNextReminder = status.next_reminder_seconds || 0;
+    const syncInfo = document.getElementById("water-sync-info");
+    syncInfo.classList.toggle("hidden", !status.workbench_sync_enabled);
+    if (status.workbench_sync_enabled) {
+      syncInfo.textContent = status.workbench_sync_error || `已连接手机工作台 · ${(status.total_ml / 150).toLocaleString('zh-CN', { maximumFractionDigits: 2 })} / ${(status.daily_goal_ml / 150).toLocaleString('zh-CN', { maximumFractionDigits: 2 })} 杯，一杯按 150 ml 记录。目标可在电脑或手机调整。`;
+    }
+    if (!editingWaterGoal && goalRevision === waterGoalRevision) {
+      if (waterConfig) waterConfig.daily_goal_ml = status.daily_goal_ml;
+      document.getElementById("water-goal-display").textContent = status.daily_goal_ml;
+      document.getElementById("water-goal-value").textContent = `${status.daily_goal_ml}ml`;
+      document.getElementById("water-goal").value = status.daily_goal_ml;
+    }
   } catch (e) {
     console.error("Failed to get water status:", e);
   }
@@ -889,6 +1086,9 @@ async function setupWaterNotificationListener() {
   await listen("water-reminder", async () => {
     await updateWaterStats();
   });
+  await listen("water-updated", async () => {
+    await updateWaterStats();
+  });
 }
 
 // ==================== 其他监听 ====================
@@ -902,36 +1102,18 @@ async function setupNotificationListener() {
 async function setupFullscreenListener() {
   await listen("trigger-fullscreen", async (event) => {
     const payload = event.payload;
-    console.log("Fullscreen triggered", payload);
-    
-    // 构建 URL 参数，包含 AI 内容
-    const params = new URLSearchParams({
-      duration: 30,
-      theme: '#E8F4F8',
-      forced: payload.forced,
-      severity: payload.severity,
-      eye_health: payload.eye_health,
-      skip_history: btoa(JSON.stringify(payload.skip_history || [])),
-      total_skipped: payload.total_skipped_seconds || 0,
-    });
-    
-    // 添加 AI 内容（如果存在）
-    if (payload.ai_title) params.set('ai_title', payload.ai_title);
-    if (payload.ai_main_text) params.set('ai_main_text', payload.ai_main_text);
-    if (payload.ai_sub_text) params.set('ai_sub_text', payload.ai_sub_text);
-    if (payload.ai_interaction) params.set('ai_interaction', payload.ai_interaction);
-    
     try {
       await invoke("show_fullscreen", { 
         forced: payload.forced, 
         severity: payload.severity, 
-        eye_health: payload.eye_health,
-        skip_history_json: JSON.stringify(payload.skip_history || []),
-        total_skipped_seconds: payload.total_skipped_seconds || 0,
-        ai_title: payload.ai_title,
-        ai_main_text: payload.ai_main_text,
-        ai_sub_text: payload.ai_sub_text,
-        ai_interaction: payload.ai_interaction,
+        eyeHealth: payload.eye_health,
+        skipHistoryJson: JSON.stringify(payload.skip_history || []),
+        totalSkippedSeconds: payload.total_skipped_seconds || 0,
+        aiTitle: payload.ai_title,
+        aiMainText: payload.ai_main_text,
+        aiSubText: payload.ai_sub_text,
+        aiInteraction: payload.ai_interaction,
+        sessionId: payload.session_id,
       });
     } catch (e) {
       console.error("Failed to show fullscreen:", e);
@@ -940,18 +1122,32 @@ async function setupFullscreenListener() {
 }
 
 async function setupResumeListener() {
+  await listen("show-settings", () => selectPage("settings"));
   await listen("system-resumed", (event) => {
     console.log("System resumed from sleep, gap:", event.payload);
   });
+}
+
+function selectPage(view) {
+  document.querySelectorAll(".page-tab").forEach(tab => {
+    const active = tab.dataset.view === view;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-pressed", String(active));
+  });
+  document.querySelectorAll("[data-page]").forEach(panel => {
+    panel.classList.toggle("hidden", panel.dataset.page !== view);
+  });
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 // 全局函数：折叠区块
 function toggleSection(id) {
   const content = document.getElementById(id);
   if (!content) return;
-  const header = content.previousElementSibling;
-  content.classList.toggle("expanded");
-  header.classList.toggle("expanded");
+  const header = document.querySelector(`[aria-controls="${id}"]`);
+  const expanded = content.classList.toggle("expanded");
+  header.classList.toggle("expanded", expanded);
+  header.setAttribute("aria-expanded", String(expanded));
 }
 
 // 使用事件委托统一处理折叠
@@ -959,11 +1155,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("click", (e) => {
     const header = e.target.closest(".collapsible-header");
     if (header) {
-      const content = header.nextElementSibling;
-      if (content && content.classList.contains("collapsible-content")) {
-        content.classList.toggle("expanded");
-        header.classList.toggle("expanded");
-      }
+      toggleSection(header.getAttribute("aria-controls"));
     }
   });
 });

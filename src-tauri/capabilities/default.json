@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the EyeCare application",
-  "windows": ["main", "fullscreen"],
+  "description": "Capability for the Mouban application",
+  "windows": ["main", "fullscreen", "fullscreen_*", "water-reminder", "desktop-pet"],
   "permissions": [
     "core:default",
     "core:window:allow-create",
@@ -13,6 +13,7 @@
     "core:window:allow-set-focus",
     "core:window:allow-minimize",
     "core:window:allow-unminimize",
+    "core:window:allow-start-dragging",
     "core:window:allow-maximize",
     "core:window:allow-unmaximize",
     "core:window:allow-set-size",

@@ -1,0 +1,61 @@
+/* Modified for Mouban: twelve plush poses, with drag-owned running/carried states. */
+:root { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #57534f; }
+* { box-sizing: border-box; }
+body { margin: 0; width: 220px; height: 240px; overflow: hidden; background: transparent; user-select: none; }
+[hidden] { display: none !important; }
+button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible { outline: 2px solid #7297b6; outline-offset: -3px; }
+.spirit { position: absolute; left: 25px; bottom: 6px; width: 170px; height: 170px; padding: 0; border: 0; background: transparent; touch-action: none; }
+.character { position: absolute; left: 0; top: 0; display: block; width: 100%; height: 100%; background-image: url("plush-spirit.png"); background-size: 400% 300%; background-repeat: no-repeat; background-position: 0% 0%; transform-origin: 50% 77%; pointer-events: none; }
+.heart, .sleep-mark { position: absolute; pointer-events: none; opacity: 0; }
+.heart { left: 37%; top: 34%; color: #de8c91; font-size: 24px; }
+.sleep-mark { right: 31%; top: 34%; color: #96afbe; font-size: 14px; }
+.spirit.greeting .character, .spirit.petting .character, .spirit.bouncing .character { background-position: 33.333333% 0%; }
+.spirit.greeting .character { animation: hello .8s ease-in-out 2; }
+.spirit.petting .character { animation: snuggle .7s ease-in-out 3; }
+.spirit.petting .heart { animation: heart 2s ease-out; }
+.spirit.bouncing .character { animation: hop .98s ease-in-out 3; }
+.spirit.resting .character { background-position: 66.666667% 0%; animation: rest 4s ease-in-out infinite; }
+.spirit.resting .sleep-mark { animation: sleepy 2s ease-out infinite; }
+.spirit.drinking .character { background-position: 100% 0%; animation: sip 1.1s ease-in-out 3; }
+.spirit.carried .character { background-position: 0% 50%; transform-origin: 50% 30%; animation: dangle 1.15s ease-in-out infinite; }
+.spirit.carried { cursor: grabbing; }
+.spirit.landing .character { background-position: 33.333333% 50%; animation: land .32s ease-out; }
+.spirit.stretching .character { background-position: 66.666667% 50%; animation: stretch 3.5s ease-in-out; }
+.spirit.rolling .character, .spirit.dancing .character { background-position: 100% 50%; }
+.spirit.rolling .character { animation: roll .88s ease-in-out 3; transform-origin: 50% 50%; }
+.spirit.dancing .character { animation: dance .7s ease-in-out 5; }
+.spirit.running .character { background-position: 0% 100%; animation: run-frames .4s steps(1, end) infinite; }
+.spirit.running:not(.running-left) .character { transform: scaleX(-1); }
+.spirit.running { cursor: grabbing; }
+.carried-ready .spirit.carried .character { background-image: url("plush-spirit-carried.png"); background-size: 400% 100%; background-position: 0% 0%; animation: carried-frames .6s steps(1, end) infinite, dangle 1.15s ease-in-out infinite; }
+.actions-ready .spirit:is(.petting, .stretching, .dancing, .rolling) .character { background-image: url("plush-spirit-actions.png"); background-size: 400% 400%; }
+.actions-ready .spirit.petting .character { background-position: 0% 0%; animation: petting-frames .95s steps(1, end) 2, snuggle .95s ease-in-out 2; }
+.actions-ready .spirit.stretching .character { background-position: 0% 33.333333%; animation: stretching-frames 3.2s steps(1, end), stretch 3.2s ease-in-out; }
+.actions-ready .spirit.dancing .character { background-position: 0% 66.666667%; animation: dancing-frames .72s steps(1, end) 5, dance .72s ease-in-out 5; }
+.actions-ready .spirit.rolling .character { background-position: 0% 100%; animation: rolling-frames .88s steps(1, end) 3, roll .88s ease-in-out 3; }
+.spirit.rolling-right .character, .actions-ready .spirit.rolling-right .character { animation-direction: reverse, reverse; }
+.pet-menu { position: absolute; z-index: 5; top: 4px; left: 30px; width: 160px; padding: 5px; border: 1px solid #e6e1db; border-radius: 15px; background: #fffffff7; box-shadow: 0 8px 20px #55443819; }
+.pet-menu button { display: block; width: 100%; padding: 4px 10px; border: 0; border-radius: 9px; background: transparent; color: #57534f; font-size: 11px; line-height: 15px; text-align: left; }
+.pet-menu button:hover { background: #f3f0e9; }
+.pet-menu button:last-child { color: #ac3c3c; }
+.pet-menu hr { border: 0; border-top: 1px solid #eee9e1; margin: 4px 5px; }
+@keyframes hello { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-4deg); } 70% { transform: rotate(4deg); } }
+@keyframes snuggle { 0%, 100% { transform: scale(1); } 35% { transform: translate(-3px, -2px) rotate(-4deg) scale(1.025, .97); } 70% { transform: translate(3px, -2px) rotate(4deg) scale(1.025, .97); } }
+@keyframes hop { 0%, 100% { transform: translateY(0) scale(1); } 12% { transform: translateY(3px) scale(1.06, .90); } 24% { transform: translateY(-10px) scale(.975, 1.04); } 46% { transform: translateY(-40px) scale(.985, 1.045); } 60% { transform: translateY(-30px) scale(1.005, 1.015); } 78% { transform: translateY(4px) scale(1.075, .86); } 89% { transform: translateY(-5px) scale(.985, 1.02); } }
+@keyframes dance { 0%, 100% { transform: translateX(-4px) rotate(-7deg); } 25% { transform: translate(-2px, -6px) rotate(-3deg); } 50% { transform: translateX(4px) rotate(7deg); } 75% { transform: translate(2px, -6px) rotate(3deg); } }
+@keyframes roll { 0%, 100% { transform: translateX(0) rotate(0) scale(1); } 25% { transform: translate(-7px, 2px) rotate(-6deg) scale(.97); } 50% { transform: translateY(2px) rotate(0) scale(.94, .98); } 75% { transform: translate(7px, 2px) rotate(6deg) scale(.97); } }
+@keyframes stretch { 0%, 100% { transform: scale(1); } 35%, 65% { transform: translateY(-4px) scale(.98, 1.035); } 82% { transform: scale(1.015, .985); } }
+@keyframes dangle { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes land { 0% { transform: scale(1.03, .96); } 75% { transform: scale(.99, 1.01); } 100% { transform: scale(1); } }
+@keyframes run-frames { 0%, 100% { background-position: 0% 100%; } 25% { background-position: 33.333333% 100%; } 50% { background-position: 66.666667% 100%; } 75% { background-position: 100% 100%; } }
+@keyframes carried-frames { 0%, 100% { background-position: 0% 0%; } 25% { background-position: 33.333333% 0%; } 50% { background-position: 66.666667% 0%; } 75% { background-position: 100% 0%; } }
+@keyframes petting-frames { 0%, 100% { background-position: 0% 0%; } 15%, 85% { background-position: 33.333333% 0%; } 40% { background-position: 66.666667% 0%; } 65% { background-position: 100% 0%; } }
+@keyframes stretching-frames { 0%, 100% { background-position: 0% 33.333333%; } 16% { background-position: 33.333333% 33.333333%; } 40%, 66% { background-position: 66.666667% 33.333333%; } 82% { background-position: 100% 33.333333%; } }
+@keyframes dancing-frames { 0%, 100% { background-position: 0% 66.666667%; } 25% { background-position: 33.333333% 66.666667%; } 50% { background-position: 66.666667% 66.666667%; } 75% { background-position: 100% 66.666667%; } }
+@keyframes rolling-frames { 0%, 100% { background-position: 0% 100%; } 25% { background-position: 33.333333% 100%; } 50% { background-position: 66.666667% 100%; } 75% { background-position: 100% 100%; } }
+@keyframes heart { 0% { opacity: 0; transform: scale(.5); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px) scale(1.1); } }
+@keyframes sip { 50% { transform: rotate(-2deg); } }
+@keyframes rest { 50% { transform: scale(.995); } }
+@keyframes sleepy { 0% { opacity: 0; } 40% { opacity: .8; } 100% { opacity: 0; transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

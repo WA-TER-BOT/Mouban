@@ -1,709 +1,282 @@
+<!-- Modified for Mouban (2026): independent branding, desktop companion, reminder interaction and startup reliability. -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EyeCare - 休息一下</title>
+  <meta name="color-scheme" content="light">
+  <title>Mouban · 休息时刻</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-
     :root {
-      --bg-color: #E8F4F8;
-      --text-color: #333333;
-      --accent-color: #4CAF50;
-      --danger-color: #e53935;
-      --warning-color: #ff6d00;
+      color-scheme: light;
+      --background: #f2f2f7;
+      --surface: #fff;
+      --text: #1c1c1e;
+      --secondary: #636366;
+      --muted: #8e8e93;
+      --blue: #007aff;
+      --blue-soft: #edf5ff;
+      --separator: #e5e5ea;
     }
-
+    * { box-sizing: border-box; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      background: var(--bg-color);
-      color: var(--text-color);
+      margin: 0;
       min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      cursor: pointer;
-      user-select: none;
-      overflow: hidden;
-      transition: background 0.8s;
+      padding: 28px;
+      display: grid;
+      place-items: center;
+      background: var(--background);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-
-    body.has-bg-image {
-      color: var(--text-light);
-    }
-
-    .bg-image-layer {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
-      opacity: 0;
-      transition: opacity 1s ease;
-    }
-
-    .bg-image-layer.loaded {
-      opacity: 1;
-    }
-
-    .bg-loading {
-      position: fixed;
-      top: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 100;
-      background: rgba(0, 0, 0, 0.6);
-      color: white;
-      padding: 8px 16px;
-      border-radius: 20px;
-      font-size: 13px;
-      display: none;
-    }
-
-    .bg-loading.show {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .spinner {
-      width: 14px;
-      height: 14px;
-      border: 2px solid rgba(255,255,255,0.3);
-      border-top-color: white;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    /* Severity-based body styling */
-    body.severity-4 { --bg-color: #FFF3E0; }
-    body.severity-5 { --bg-color: #FBE9E7; }
-
-    .container {
-      text-align: center;
-      padding: 40px;
-      max-width: 640px;
-      width: 100%;
-    }
-
-    /* Eye health bar */
-    .health-section {
-      margin-bottom: 28px;
-    }
-
-    .health-label {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-      font-size: 14px;
-      color: #666;
-    }
-
-    .health-label .health-emoji {
-      font-size: 20px;
-      transition: transform 0.3s;
-    }
-
-    .health-bar-track {
-      width: 100%;
-      height: 12px;
-      background: rgba(0,0,0,0.08);
-      border-radius: 6px;
-      overflow: hidden;
-    }
-
-    .health-bar-fill {
-      height: 100%;
-      border-radius: 6px;
-      transition: width 0.5s ease, background 0.5s;
-    }
-
-    .health-bar-fill.green { background: linear-gradient(90deg, #66BB6A, #43A047); }
-    .health-bar-fill.yellow { background: linear-gradient(90deg, #FFA726, #FB8C00); }
-    .health-bar-fill.orange { background: linear-gradient(90deg, #FF7043, #E64A19); }
-    .health-bar-fill.red { background: linear-gradient(90deg, #EF5350, #C62828); }
-    .health-bar-fill.dark { background: linear-gradient(90deg, #B71C1C, #880E4F); }
-
-    .health-detail {
-      font-size: 12px;
-      color: #999;
-      margin-top: 4px;
-    }
-
-    /* Main text */
-    .main-text {
-      font-size: 32px;
-      font-weight: 600;
-      margin-bottom: 12px;
-      color: var(--text-color);
-      line-height: 1.3;
-    }
-
-    body.severity-5 .main-text {
-      color: #B71C1C;
-    }
-
-    .sub-text {
-      font-size: 16px;
-      color: #666;
-      margin-bottom: 24px;
-      line-height: 1.6;
-    }
-
-    /* Skip history panel */
-    .skip-panel {
-      background: rgba(0, 0, 0, 0.04);
-      border-radius: 12px;
-      padding: 16px 20px;
-      margin-bottom: 24px;
-      text-align: left;
-      max-height: 180px;
-      overflow-y: auto;
-    }
-
-    .skip-panel h3 {
-      font-size: 14px;
-      color: #888;
-      margin-bottom: 10px;
+    button { font: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+    button:focus-visible { outline: 3px solid rgba(0, 122, 255, .4); outline-offset: 4px; }
+    button:disabled { cursor: wait; opacity: .55; }
+    [hidden] { display: none !important; }
+    .rest-card {
+      width: min(100%, 544px);
+      padding: 28px 36px 30px;
+      border: 1px solid rgba(255, 255, 255, .9);
+      border-radius: 32px;
+      background: var(--surface);
+      box-shadow: 0 18px 72px rgba(28, 28, 30, .06);
       text-align: center;
     }
-
-    .skip-list {
-      list-style: none;
-      padding: 0;
+    .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    .brand { display: inline-flex; align-items: center; gap: 9px; color: var(--secondary); font-size: 14px; font-weight: 600; letter-spacing: .1px; }
+    .brand-icon { width: 30px; height: 30px; padding: 6px; border-radius: 10px; background: var(--blue-soft); color: var(--blue); }
+    .dismiss {
+      width: 32px; height: 32px; padding: 8px; display: grid; place-items: center;
+      border: 0; border-radius: 50%; background: var(--background); color: var(--secondary);
+      cursor: pointer; transition: background .16s;
     }
-
-    .skip-list li {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 6px 0;
-      border-bottom: 1px solid rgba(0,0,0,0.06);
-      font-size: 13px;
-      color: #555;
+    .dismiss:hover:not(:disabled) { background: var(--separator); }
+    .dismiss svg { width: 100%; height: 100%; }
+    .status { display: inline-flex; align-items: center; gap: 6px; color: var(--blue); font-size: 12px; font-weight: 600; }
+    .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    h1 { margin: 12px 0 10px; font-size: clamp(26px, 3.4vw, 32px); font-weight: 700; letter-spacing: -.8px; line-height: 1.25; }
+    .instruction { margin: 0; color: var(--secondary); font-size: 15px; line-height: 1.6; }
+    .personal-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .timer { position: relative; width: 224px; height: 224px; margin: 24px auto 16px; display: grid; place-items: center; }
+    .timer-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke-width: 4; }
+    .ring-track { stroke: #eef1f6; }
+    .ring-progress { stroke: var(--blue); stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .25s linear; }
+    .time-value { display: block; margin-top: 7px; font-size: 52px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -2px; line-height: 1.2; }
+    .time-label { display: block; margin-top: 7px; color: var(--muted); font-size: 12px; letter-spacing: .3px; }
+    .auto-return { margin: 0 0 26px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .actions { padding-top: 22px; border-top: 1px solid var(--separator); }
+    .action-caption { margin: 0 0 14px; color: var(--secondary); font-size: 14px; font-weight: 500; }
+    .primary {
+      width: 100%; min-height: 50px; display: flex; align-items: center; justify-content: center; gap: 9px;
+      padding: 12px 16px; border: 0; border-radius: 16px; background: var(--blue); color: white;
+      font-size: 16px; font-weight: 600; cursor: pointer; transition: background .16s, transform .16s;
     }
-
-    .skip-list li:last-child { border-bottom: none; }
-
-    .skip-list .skip-time {
-      font-weight: 600;
-      color: #e65100;
-      min-width: 50px;
+    .primary:hover:not(:disabled) { background: #006be0; }
+    .primary:active:not(:disabled) { transform: scale(.985); }
+    .primary svg { width: 19px; height: 19px; }
+    .other-times { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .secondary {
+      min-height: 44px; padding: 10px 16px; border: 0; border-radius: 14px; background: var(--background);
+      color: var(--blue); font-size: 14px; font-weight: 600; cursor: pointer; transition: background .16s;
     }
-
-    .skip-list .skip-reason {
-      flex: 1;
-      text-align: center;
-      color: #888;
-      font-style: italic;
+    .secondary:hover:not(:disabled) { background: #e7e7ee; }
+    .footer-note { margin: 16px 0 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+    .error {
+      margin: 14px 0 0; padding: 11px 14px; border-radius: 12px; background: #fff1f0; color: #b42318;
+      font-size: 13px; line-height: 1.5; text-align: left; overflow-wrap: anywhere;
     }
-
-    .skip-list .skip-lost {
-      font-size: 12px;
-      color: #999;
+    @media (max-width: 480px) {
+      body { padding: 16px; }
+      .rest-card { padding: 22px 24px 24px; border-radius: 24px; }
     }
-
-    /* Damage bill */
-    .damage-bill {
-      background: rgba(229, 57, 53, 0.08);
-      border: 1px solid rgba(229, 57, 53, 0.2);
-      border-radius: 12px;
-      padding: 14px 20px;
-      margin-bottom: 20px;
+    @media (max-height: 740px) {
+      body { padding: 16px; }
+      .rest-card { padding-top: 20px; padding-bottom: 22px; }
+      .card-header { margin-bottom: 12px; }
+      .timer { width: 184px; height: 184px; margin: 18px auto 12px; }
+      .time-value { font-size: 44px; }
+      .auto-return { margin-bottom: 18px; }
+      .actions { padding-top: 18px; }
     }
-
-    .damage-bill .damage-title {
-      font-size: 14px;
-      font-weight: 600;
-      color: #c62828;
-      margin-bottom: 8px;
-    }
-
-    .damage-bill .damage-stats {
-      display: flex;
-      justify-content: space-around;
-      gap: 12px;
-    }
-
-    .damage-stat {
-      text-align: center;
-    }
-
-    .damage-stat .damage-value {
-      font-size: 20px;
-      font-weight: 700;
-      color: #c62828;
-    }
-
-    .damage-stat .damage-label {
-      font-size: 11px;
-      color: #999;
-      margin-top: 2px;
-    }
-
-    /* Forced warning */
-    .forced-warning {
-      background: rgba(255, 152, 0, 0.15);
-      border: 1px solid rgba(255, 152, 0, 0.4);
-      border-radius: 12px;
-      padding: 16px 24px;
-      margin-bottom: 20px;
-    }
-
-    .forced-warning p:first-child {
-      font-size: 16px;
-      font-weight: 600;
-      color: #e65100;
-      margin-bottom: 4px;
-    }
-
-    .forced-warning p:last-child {
-      font-size: 14px;
-      color: #ff6d00;
-    }
-
-    /* Interaction guide */
-    .interaction {
-      margin-bottom: 32px;
-    }
-
-    .interaction-text {
-      font-size: 18px;
-      color: #555;
-      animation: fadeInOut 10s ease-in-out infinite;
-    }
-
-    @keyframes fadeInOut {
-      0%, 100% { opacity: 0.6; }
-      50% { opacity: 1; }
-    }
-
-    /* Timer */
-    .timer {
-      font-size: 72px;
-      font-weight: 300;
-      color: var(--text-color);
-      margin-bottom: 32px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .timer span {
-      font-size: 22px;
-      color: #888;
-      margin-left: 6px;
-    }
-
-    /* Close button */
-    .close-btn {
-      padding: 12px 36px;
-      font-size: 16px;
-      color: #666;
-      background: rgba(255, 255, 255, 0.5);
-      border: 1px solid rgba(0, 0, 0, 0.1);
-      border-radius: 24px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .close-btn:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.8);
-      transform: scale(1.03);
-    }
-
-    .close-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
-
-    .hint {
-      position: fixed;
-      bottom: 20px;
-      font-size: 12px;
-      color: #999;
-    }
-
-    .forced-countdown {
-      font-size: 13px;
-      color: #ff6d00;
-      margin-top: 8px;
-    }
-
-    /* Responsive */
-    @media (max-height: 600px) {
-      .container { padding: 20px; }
-      .main-text { font-size: 24px; }
-      .timer { font-size: 56px; }
-      .skip-panel { max-height: 120px; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
     }
   </style>
 </head>
 <body>
-  <div class="bg-image-layer" id="bgImageLayer"></div>
-  <div class="bg-loading" id="bgLoading"><div class="spinner"></div>正在加载绝美风景...</div>
-  <div class="container">
-    <!-- Eye Health Bar -->
-    <div class="health-section" id="healthSection">
-      <div class="health-label">
-        <span id="healthEmoji">👁️</span>
-        <span>眼睛生命值</span>
-        <span id="healthPercent">100%</span>
-      </div>
-      <div class="health-bar-track">
-        <div class="health-bar-fill green" id="healthBar" style="width:100%"></div>
-      </div>
-      <div class="health-detail" id="healthDetail">状态良好，继续保持！</div>
-    </div>
-
-    <div class="main-text" id="mainText">👁️ 让眼睛休息一下</div>
-    <div class="sub-text" id="subText">远眺6米外的物体，睫状肌会放松哦～</div>
-
-    <!-- Skip History Panel (shown when there are skip records) -->
-    <div class="skip-panel" id="skipPanel" style="display:none;">
-      <h3>📋 今日跳过记录</h3>
-      <ul class="skip-list" id="skipList"></ul>
-    </div>
-
-    <!-- Damage Bill (shown at severity >= 3) -->
-    <div class="damage-bill" id="damageBill" style="display:none;">
-      <div class="damage-title">💰 你的眼睛账单</div>
-      <div class="damage-stats">
-        <div class="damage-stat">
-          <div class="damage-value" id="damageSkippedTime">0分钟</div>
-          <div class="damage-label">未休息时长</div>
-        </div>
-        <div class="damage-stat">
-          <div class="damage-value" id="damageFatigue">0%</div>
-          <div class="damage-label">睫状肌疲劳度</div>
-        </div>
-        <div class="damage-stat">
-          <div class="damage-value" id="damageRecovery">5分钟</div>
-          <div class="damage-label">建议休息时长</div>
-        </div>
+  <main class="rest-card" aria-labelledby="restTitle">
+    <header class="card-header">
+      <span class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+        Mouban
+      </span>
+      <button class="dismiss" id="dismissBtn" type="button" aria-label="关闭休息页，5 分钟后提醒" title="5 分钟后提醒">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <path d="m4 4 8 8M12 4l-8 8"/>
+        </svg>
+      </button>
+    </header>
+    <span class="status" id="restStatus">正在休息</span>
+    <h1 id="restTitle">让眼睛休息一下</h1>
+    <p class="instruction" id="instruction">看看远处，或轻轻闭上眼睛。</p>
+    <p class="personal-note" id="personalNote" hidden></p>
+    <div class="timer" role="timer" aria-label="休息剩余时间" aria-live="off">
+      <svg class="timer-ring" viewBox="0 0 240 240" aria-hidden="true">
+        <circle class="ring-track" cx="120" cy="120" r="110"/>
+        <circle class="ring-progress" id="timerProgress" cx="120" cy="120" r="110" pathLength="1"/>
+      </svg>
+      <div>
+        <span class="time-value" id="countdown">00:30</span>
+        <span class="time-label">休息剩余时间</span>
       </div>
     </div>
-
-    <!-- Forced Warning -->
-    <div class="forced-warning" id="forcedWarning" style="display:none;">
-      <p>⚠️ 今日跳过次数已达上限</p>
-      <p>请坚持休息保护眼睛哦～</p>
-    </div>
-
-    <div class="interaction">
-      <div class="interaction-text" id="interactionText">👁️ 轻轻闭眼休息一下</div>
-    </div>
-
-    <div class="timer">
-      <span id="countdown">30</span><span>秒</span>
-    </div>
-
-    <button class="close-btn" id="closeBtn">元气回归 ✨</button>
-    <div class="forced-countdown" id="forcedCountdown" style="display:none;"></div>
-  </div>
-
-  <div class="hint" id="hint">点击任意位置或按 Esc 键关闭</div>
-
-  <script>
-    // Parse URL parameters
+    <p class="auto-return" id="autoReturn">倒计时结束后，自动回到工作。</p>
+    <section class="actions" aria-label="休息安排">
+      <p class="action-caption" id="actionCaption">现在不方便？稍后再提醒</p>
+      <button class="primary" id="primaryBtn" type="button">
+        <svg id="snoozeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="13" r="8"/>
+          <path d="M12 9v4l3 2M4.5 3.5 2 6m17.5-2.5L22 6"/>
+        </svg>
+        <span id="primaryLabel">5 分钟后提醒</span>
+      </button>
+      <div class="other-times" id="otherTimes" role="group" aria-label="其他延期时间">
+        <button class="secondary" type="button" data-snooze="10" aria-label="10 分钟后提醒">10 分钟后</button>
+        <button class="secondary" type="button" data-snooze="15" aria-label="15 分钟后提醒">15 分钟后</button>
+      </div>
+      <p class="error" id="errorMessage" role="alert" hidden></p>
+      <p class="footer-note" id="footerNote">无需退出应用 · Esc 键延期 5 分钟</p>
+    </section>
+  </main>
+  <script type="module">
+    import { chooseEncouragement } from './encouragement.js';
     const params = new URLSearchParams(window.location.search);
-    const duration = parseInt(params.get('duration') || '30');
-    const themeColor = params.get('theme') || '#E8F4F8';
-    const forced = params.get('forced') === 'true';
-    const severity = parseInt(params.get('severity') || '1');
-    const eyeHealth = parseInt(params.get('eye_health') || '100');
-    const totalSkipped = parseInt(params.get('total_skipped') || '0');
-    const forcedMinDuration = Math.min(15, duration);
+    const rawDuration = Number(params.get('duration') || 30);
+    const duration = Number.isFinite(rawDuration) && rawDuration > 0 ? Math.ceil(rawDuration) : 30;
+    const rawSessionId = params.get('session_id');
+    const parsedSessionId = rawSessionId === null ? undefined : Number(rawSessionId);
+    const sessionId = Number.isSafeInteger(parsedSessionId) && parsedSessionId >= 0 ? parsedSessionId : undefined;
+    // Keep the existing AI feature; external text is displayed as plain text.
+    if (params.get('ai_title')) document.getElementById('restTitle').textContent = params.get('ai_title');
+    if (params.get('ai_main_text')) document.getElementById('instruction').textContent = params.get('ai_main_text');
+    const personalNote = [params.get('ai_sub_text'), params.get('ai_interaction')].filter(Boolean).join(' ');
+    document.getElementById('personalNote').textContent = personalNote || chooseEncouragement('rest');
+    document.getElementById('personalNote').hidden = false;
 
-    // Background image elements
-    const bgImageLayer = document.getElementById('bgImageLayer');
-    const bgLoading = document.getElementById('bgLoading');
-
-    // 4K background image pool from Unsplash
-    const bgImagePool = [
-      { url: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=3840&h=2160&fit=crop&q=85', author: 'Samuel Ferrara', link: 'https://unsplash.com/photos/1506905925346-21bda4d32df4' },
-      { url: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=3840&h=2160&fit=crop&q=85', author: 'Lukasz Szmigiel', link: 'https://unsplash.com/photos/1470071459604-3b5ec3a7fe05' },
-      { url: 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=3840&h=2160&fit=crop&q=85', author: 'Dave Hoefler', link: 'https://unsplash.com/photos/1441974231531-c6227db76b6e' },
-      { url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=3840&h=2160&fit=crop&q=85', author: 'Yucel Moran', link: 'https://unsplash.com/photos/1507525428034-b723cf961d3e' },
-      { url: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?w=3840&h=2160&fit=crop&q=85', author: 'Benjamin Voros', link: 'https://unsplash.com/photos/1519681393784-d120267933ba' },
-      { url: 'https://images.unsplash.com/photo-1439853949127-fa647821eba0?w=3840&h=2160&fit=crop&q=85', author: 'Jerry Zhang', link: 'https://unsplash.com/photos/1439853949127-fa647821eba0' },
-      { url: 'https://images.unsplash.com/photo-1472214103451-9374bd1c798e?w=3840&h=2160&fit=crop&q=85', author: 'Samuel Ferrara', link: 'https://unsplash.com/photos/1472214103451-9374bd1c798e' },
-      { url: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=3840&h=2160&fit=crop&q=85', author: 'Carl Nenzen Loven', link: 'https://unsplash.com/photos/1464822759023-fed622ff2c3b' },
-      { url: 'https://images.unsplash.com/photo-1475924156734-496f6cac6ec1?w=3840&h=2160&fit=crop&q=85', author: 'Yucel Moran', link: 'https://unsplash.com/photos/1475924156734-496f6cac6ec1' },
-      { url: 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=3840&h=2160&fit=crop&q=85', author: 'Samuel Ferrara', link: 'https://unsplash.com/photos/1501785888041-af3ef285b470' },
-      { url: 'https://images.unsplash.com/photo-1505118380757-91f5f5632de0?w=3840&h=2160&fit=crop&q=85', author: 'Olesia Bilkei', link: 'https://unsplash.com/photos/1505118380757-91f5f5632de0' },
-      { url: 'https://images.unsplash.com/photo-1439066615861-d1af74d74000?w=3840&h=2160&fit=crop&q=85', author: 'Tracy Zhang', link: 'https://unsplash.com/photos/1439066615861-d1af74d74000' },
-      { url: 'https://images.unsplash.com/photo-1448375240586-882707db888b?w=3840&h=2160&fit=crop&q=85', author: 'Khaled Ghareeb', link: 'https://unsplash.com/photos/1448375240586-882707db888b' },
-      { url: 'https://images.unsplash.com/photo-1542273917363-3b1817f69a2d?w=3840&h=2160&fit=crop&q=85', author: 'David Marcu', link: 'https://unsplash.com/photos/1542273917363-3b1817f69a2d' },
-      { url: 'https://images.unsplash.com/photo-1495616811223-4d98c6e9c869?w=3840&h=2160&fit=crop&q=85', author: 'Robert Lukeman', link: 'https://unsplash.com/photos/1495616811223-4d98c6e9c869' },
-      { url: 'https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?w=3840&h=2160&fit=crop&q=85', author: 'Lukasz Szmigiel', link: 'https://unsplash.com/photos/1470252649378-9c29740c9fa8' },
-      { url: 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?w=3840&h=2160&fit=crop&q=85', author: 'Jerry Zhang', link: 'https://unsplash.com/photos/1454496522488-7a8e488e8606' },
-      { url: 'https://images.unsplash.com/photo-1486870591958-9b9d0d1dda99?w=3840&h=2160&fit=crop&q=85', author: 'Carl Nenzen Loven', link: 'https://unsplash.com/photos/1486870591958-9b9d0d1dda99' },
-      { url: 'https://images.unsplash.com/photo-1462275646964-a0e3c11f18a6?w=3840&h=2160&fit=crop&q=85', author: 'Leilani Angel', link: 'https://unsplash.com/photos/1462275646964-a0e3c11f18a6' },
-      { url: 'https://images.unsplash.com/photo-1490750967868-88aa4f44baee?w=3840&h=2160&fit=crop&q=85', author: 'Alexey Topolyanskiy', link: 'https://unsplash.com/photos/1490750967868-88aa4f44baee' },
-      { url: 'https://images.unsplash.com/photo-1439405326854-014607f694d7?w=3840&h=2160&fit=crop&q=85', author: 'Grayson Smith', link: 'https://unsplash.com/photos/1439405326854-014607f694d7' },
-      { url: 'https://images.unsplash.com/photo-1483354483454-4cd359948304?w=3840&h=2160&fit=crop&q=85', author: 'Juskteez', link: 'https://unsplash.com/photos/1483354483454-4cd359948304' },
-      { url: 'https://images.unsplash.com/photo-1491002052546-bf38f186af56?w=3840&h=2160&fit=crop&q=85', author: 'David Marcu', link: 'https://unsplash.com/photos/1491002052546-bf38f186af56' },
-    ];
-
-    // Load background image with caching
-    function loadBackgroundImage() {
-      const cached = sessionStorage.getItem('eyecare_bg_image');
-      const cachedAuthor = sessionStorage.getItem('eyecare_bg_author');
-      const cachedLink = sessionStorage.getItem('eyecare_bg_link');
-      const cachedIdx = sessionStorage.getItem('eyecare_bg_idx');
-
-      const now = Date.now();
-      const oneHour = 60 * 60 * 1000;
-
-      if (cached && cachedAuthor && cachedLink && cachedIdx) {
-        const age = now - parseInt(sessionStorage.getItem('eyecare_bg_time') || '0');
-        if (age < oneHour) {
-          applyBackground(cached, cachedAuthor, cachedLink);
-          return;
-        }
-      }
-
-      // Pick random image different from previous
-      let idx = parseInt(cachedIdx || '-1');
-      let newIdx;
-      do {
-        newIdx = Math.floor(Math.random() * bgImagePool.length);
-      } while (newIdx === idx && bgImagePool.length > 1);
-      idx = newIdx;
-
-      const chosen = bgImagePool[idx];
-      bgLoading.classList.add('show');
-
-      const img = new Image();
-      img.onload = function() {
-        bgLoading.classList.remove('show');
-        sessionStorage.setItem('eyecare_bg_image', chosen.url);
-        sessionStorage.setItem('eyecare_bg_author', chosen.author);
-        sessionStorage.setItem('eyecare_bg_link', chosen.link);
-        sessionStorage.setItem('eyecare_bg_idx', idx.toString());
-        sessionStorage.setItem('eyecare_bg_time', now.toString());
-        applyBackground(chosen.url, chosen.author, chosen.link);
-      };
-      img.onerror = function() {
-        bgLoading.classList.remove('show');
-      };
-      img.src = chosen.url;
-
-      setTimeout(() => {
-        if (!bgImageLayer.classList.contains('loaded')) {
-          bgLoading.classList.remove('show');
-        }
-      }, 5000);
-    }
-
-    function applyBackground(url, author, link) {
-      bgImageLayer.style.backgroundImage = `url(${url})`;
-      void bgImageLayer.offsetWidth;
-      bgImageLayer.classList.add('loaded');
-      document.body.classList.add('has-bg-image');
-    }
-
-    loadBackgroundImage();
-
-    // Parse skip history
-    let skipHistory = [];
-    try {
-      const raw = params.get('skip_history') || '[]';
-      // Decode base64url (Rust side uses URL_SAFE_NO_PAD)
-      const padded = raw + '='.repeat((4 - raw.length % 4) % 4);
-      const decoded = atob(padded.replace(/-/g, '+').replace(/_/g, '/'));
-      skipHistory = JSON.parse(decoded);
-    } catch(e) { /* ignore */ }
-
-    // Set theme and severity class
-    document.documentElement.style.setProperty('--bg-color', themeColor);
-    if (severity >= 5) document.body.classList.add('severity-5');
-    else if (severity >= 4) document.body.classList.add('severity-4');
-
-    // ---- Eye Health Bar ----
-    function updateHealthBar(health) {
-      const bar = document.getElementById('healthBar');
-      const emoji = document.getElementById('healthEmoji');
-      const percent = document.getElementById('healthPercent');
-      const detail = document.getElementById('healthDetail');
-
-      bar.style.width = health + '%';
-      percent.textContent = health + '%';
-
-      // Remove all color classes
-      bar.className = 'health-bar-fill';
-
-      if (health > 65) {
-        bar.classList.add('green');
-        emoji.textContent = '👁️';
-        detail.textContent = '状态良好，继续保持！';
-      } else if (health > 45) {
-        bar.classList.add('yellow');
-        emoji.textContent = '😐';
-        detail.textContent = '眼睛有点累了，记得多眨眼～';
-      } else if (health > 25) {
-        bar.classList.add('orange');
-        emoji.textContent = '😧';
-        detail.textContent = '眼睛很疲劳了！请立即休息！';
-      } else if (health > 10) {
-        bar.classList.add('red');
-        emoji.textContent = '😵';
-        detail.textContent = '警告：眼睛疲劳度已过高！';
-      } else {
-        bar.classList.add('dark');
-        emoji.textContent = '💀';
-        detail.textContent = '紧急！你的眼睛正在死去...';
-        // Pulsing animation for critical health
-        bar.style.animation = 'pulse 1s infinite';
-      }
-    }
-
-    updateHealthBar(eyeHealth);
-
-    // ---- Skip History ----
-    const skipPanel = document.getElementById('skipPanel');
-    const skipList = document.getElementById('skipList');
-    if (skipHistory.length > 0) {
-      skipPanel.style.display = 'block';
-      skipHistory.forEach(record => {
-        const li = document.createElement('li');
-        const reasons = ['我在忙', '等一下', '马上就好', '再写5分钟', '稍后'];
-        const reason = reasons[Math.floor(Math.random() * reasons.length)];
-        const skippedSec = record.skipped_after || 30;
-        li.innerHTML = `
-          <span class="skip-time">${record.time}</span>
-          <span class="skip-reason">"${reason}"</span>
-          <span class="skip-lost">损失 ${skippedSec}s</span>
-        `;
-        skipList.appendChild(li);
-      });
-    }
-
-    // ---- Damage Bill ----
-    const damageBill = document.getElementById('damageBill');
-    if (severity >= 3 && totalSkipped > 0) {
-      damageBill.style.display = 'block';
-      document.getElementById('damageSkippedTime').textContent = Math.floor(totalSkipped / 60) + '分钟';
-      const fatigue = Math.min(99, Math.floor(eyeHealth <= 25 ? 95 : 50 + (100 - eyeHealth) * 0.5));
-      document.getElementById('damageFatigue').textContent = fatigue + '%';
-      const recovery = Math.max(5, Math.ceil(totalSkipped / 60 / 2));
-      document.getElementById('damageRecovery').textContent = recovery + '分钟';
-    }
-
-    // ---- Forced Warning ----
-    const closeBtn = document.getElementById('closeBtn');
-    const forcedCountdown = document.getElementById('forcedCountdown');
-    const hintEl = document.getElementById('hint');
-
-    if (forced) {
-      document.getElementById('forcedWarning').style.display = 'block';
-      closeBtn.disabled = true;
-      closeBtn.textContent = '请稍候...';
-      forcedCountdown.style.display = 'block';
-      hintEl.textContent = '强制休息期间无法关闭';
-    }
-
-    // ---- Interaction phases ----
-    const interactions = [
-      { time: 0, text: '👁️ 轻轻闭眼休息一下' },
-      { time: 1, text: '👀 转动眼珠，顺时针3圈，逆时针3圈' },
-      { time: 2, text: '🌿 远眺6米外的物体，让眼睛放松' }
-    ];
+    const countdown = document.getElementById('countdown');
+    const progress = document.getElementById('timerProgress');
+    const primary = document.getElementById('primaryBtn');
+    const primaryLabel = document.getElementById('primaryLabel');
+    const dismiss = document.getElementById('dismissBtn');
+    const otherTimes = document.getElementById('otherTimes');
+    const errorMessage = document.getElementById('errorMessage');
+    const snoozeButtons = Array.from(document.querySelectorAll('[data-snooze]'));
+    const deadline = Date.now() + duration * 1000;
 
     let remaining = duration;
-    const countdownEl = document.getElementById('countdown');
-    const interactionEl = document.getElementById('interactionText');
-    interactionEl.textContent = interactions[0].text;
+    let inFlight = false;
+    let settled = false;
+    let activeAction = null;
+    let timer = null;
 
-    const timer = setInterval(() => {
-      remaining--;
-      countdownEl.textContent = remaining;
+    function renderTime() {
+      const minutes = Math.floor(remaining / 60);
+      const seconds = remaining % 60;
+      countdown.textContent = String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
+      progress.style.strokeDashoffset = String(1 - remaining / duration);
+    }
 
-      if (remaining > 0) {
-        const phase = Math.floor((duration - remaining) / Math.max(1, Math.ceil(duration / 3)));
-        if (phase < interactions.length) {
-          interactionEl.textContent = interactions[phase].text;
-        }
-      }
+    function renderActions() {
+      const complete = remaining === 0;
+      const disabled = inFlight || settled;
+      primary.disabled = disabled;
+      dismiss.disabled = disabled;
+      snoozeButtons.forEach(button => { button.disabled = disabled; });
+      otherTimes.hidden = complete;
+      document.getElementById('snoozeIcon').style.display = complete ? 'none' : '';
+      document.getElementById('restStatus').textContent = complete ? '休息完成' : '正在休息';
+      document.getElementById('actionCaption').textContent = complete ? '这次休息已结束' : '现在不方便？稍后再提醒';
+      primaryLabel.textContent = inFlight
+        ? (activeAction === 'complete' ? '正在结束休息…' : '正在安排提醒…')
+        : (complete ? '回到工作' : '5 分钟后提醒');
+      dismiss.setAttribute('aria-label', complete ? '结束休息，回到工作' : '关闭休息页，5 分钟后提醒');
+      dismiss.title = complete ? '回到工作' : '5 分钟后提醒';
+      document.getElementById('footerNote').textContent = complete ? '休息完成后才计入记录' : '无需退出应用 · Esc 键延期 5 分钟';
+      document.getElementById('autoReturn').textContent = complete ? '休息完成，即将回到工作。' : '倒计时结束后，自动回到工作。';
+    }
 
-      // Simulate health recovery during break
-      const recoveredHealth = Math.min(100, eyeHealth + Math.floor((duration - remaining) * 2.5));
-      updateHealthBar(recoveredHealth);
+    // A window issues one request at a time. The backend settles the shared
+    // session once and destroys every monitor's rest window together.
+    async function submitAction(action, minutes) {
+      if (inFlight || settled) return;
+      inFlight = true;
+      activeAction = action;
+      errorMessage.hidden = true;
+      renderActions();
 
-      if (forced) {
-        const elapsed = duration - remaining;
-        if (elapsed >= forcedMinDuration) {
-          closeBtn.disabled = false;
-          closeBtn.textContent = '元气回归 ✨';
-          forcedCountdown.style.display = 'none';
-          hintEl.textContent = '点击任意位置或按 Esc 键关闭';
+      try {
+        const invoke = window.__TAURI__?.core?.invoke;
+        if (!invoke) throw new Error('请从 Mouban 应用打开此页面。');
+        if (action === 'complete') {
+          await invoke('on_fullscreen_closed', { early: false, remaining: 0, breakDuration: duration, sessionId });
         } else {
-          const fRemaining = forcedMinDuration - elapsed;
-          forcedCountdown.textContent = '还需等待 ' + fRemaining + ' 秒才能关闭';
+          await invoke('snooze_break', { minutes, sessionId });
         }
-      }
-
-      if (remaining <= 0) {
+        settled = true;
         clearInterval(timer);
-        closeFullscreen(false);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        errorMessage.textContent = (action === 'complete' ? '未能结束休息，请重试。' : '未能安排提醒，请重试。')
+          + (detail ? ' ' + detail : '');
+        errorMessage.hidden = false;
+      } finally {
+        inFlight = false;
+        activeAction = null;
+        renderActions();
       }
-    }, 1000);
-
-    // ---- Close handlers ----
-    function closeFullscreen(early) {
-      clearInterval(timer);
-      const remainingVal = parseInt(document.getElementById('countdown').textContent) || 0;
-
-      if (window.__TAURI__ && window.__TAURI__.core) {
-        try {
-          // Backend will close the window
-          window.__TAURI__.core.invoke("on_fullscreen_closed", {
-            early: early,
-            remaining: remainingVal,
-            breakDuration: duration
-          }).catch(e => {
-            console.error("Failed to notify backend:", e);
-          });
-        } catch (e) {
-          console.error("Failed to notify backend:", e);
-        }
-      }
-      // Don't call window.close() here - backend handles it
     }
 
-    function canClose() {
-      if (!forced) return true;
-      const elapsed = duration - remaining;
-      return elapsed >= forcedMinDuration;
+    function updateRemaining() {
+      remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      renderTime();
     }
 
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (canClose()) closeFullscreen(remaining > 0);
+    function deferOrComplete(minutes = 5) {
+      updateRemaining();
+      // Completing a rest requires the entire countdown to have elapsed.
+      void submitAction(remaining === 0 ? 'complete' : 'snooze', minutes);
+    }
+
+    function tick() {
+      updateRemaining();
+      if (remaining === 0) {
+        clearInterval(timer);
+        renderActions();
+        // Let an in-flight request settle; failures leave a manual retry.
+        if (!inFlight && !settled) void submitAction('complete');
+      }
+    }
+
+    primary.addEventListener('click', () => { deferOrComplete(5); });
+    dismiss.addEventListener('click', () => { deferOrComplete(5); });
+    snoozeButtons.forEach(button => {
+      button.addEventListener('click', () => { deferOrComplete(Number(button.dataset.snooze)); });
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (!event.repeat) deferOrComplete(5);
     });
 
-    document.body.addEventListener('click', () => {
-      if (canClose()) closeFullscreen(remaining > 0);
-    });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && canClose()) closeFullscreen(remaining > 0);
-    });
+    // Native X / Alt+F4 are handled by the backend as a five-minute snooze.
+    // Clicking the page background never closes or completes the rest.
+    renderTime();
+    renderActions();
+    timer = setInterval(tick, 250);
   </script>
-
-  <!-- Pulse animation for critical health -->
-  <style>
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.6; }
-    }
-  </style>
 </body>
 </html>

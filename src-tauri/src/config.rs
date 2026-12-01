@@ -1,3 +1,4 @@
+// Modified for Mouban (2026): independent branding, desktop companion, reminder interaction and startup reliability.
 use log::info;
 use serde::{Deserialize, Serialize};
 use std::env;
@@ -22,10 +23,23 @@ pub struct AppConfig {
     pub last_date: String,
     pub continuous_work_seconds: u64,
     pub pet: PetData,
+    #[serde(default)]
+    pub desktop_pet: DesktopPetConfig,
     pub ai: AiConfig,
     pub water: WaterConfig,
     #[serde(default)]
     pub whitelist_apps: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct DesktopPetConfig {
+    pub enabled: bool,
+}
+
+impl Default for DesktopPetConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 // ==================== 喝水提醒配置 ====================
@@ -43,6 +57,9 @@ pub struct WaterConfig {
     /// 上班模式：启用后按办公时段排班提醒（9:00-17:30 六个时段）
     #[serde(default)]
     pub schedule_enabled: bool,
+    /// Existing phone Workbench data file; None keeps standalone behavior.
+    #[serde(default)]
+    pub workbench_path: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -61,13 +78,14 @@ impl Default for WaterConfig {
         Self {
             enabled: false,
             interval_minutes: 30,
-            daily_goal_ml: 2000,
-            cup_size_ml: 250,
+            daily_goal_ml: 1200,
+            cup_size_ml: 150,
             sound_enabled: true,
             start_hour: 8,
             end_hour: 22,
             stats: WaterStats::default(),
             schedule_enabled: false,
+            workbench_path: None,
         }
     }
 }
@@ -90,7 +108,7 @@ impl WaterConfig {
         self.stats.drink_count += 1;
         self.stats.last_drink_time = Some(chrono::Local::now().format("%H:%M:%S").to_string());
     }
-    
+
     pub fn check_and_reset_daily(&mut self) {
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         if self.stats.today_date != today {
@@ -104,9 +122,11 @@ impl WaterConfig {
             };
         }
     }
-    
+
     pub fn progress_percent(&self) -> u32 {
-        if self.daily_goal_ml == 0 { return 0; }
+        if self.daily_goal_ml == 0 {
+            return 0;
+        }
         (self.stats.total_ml * 100 / self.daily_goal_ml).min(100)
     }
 }
@@ -140,8 +160,11 @@ impl PetData {
 
     /// Exp needed for current level
     pub fn exp_for_level(level: u32) -> u64 {
-        if level <= 1 { 3 }
-        else { (level as u64) * (level as u64) }
+        if level <= 1 {
+            3
+        } else {
+            (level as u64) * (level as u64)
+        }
     }
 
     /// Get (current_exp_in_level, exp_needed_for_next_level)
@@ -237,7 +260,7 @@ impl Default for AiConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            version: "0.2.0".to_string(),
+            version: "0.1.0".to_string(),
             idle_threshold: 40,
             check_interval: 2,
             break_duration: 60,
@@ -253,6 +276,7 @@ impl Default for AppConfig {
             last_date: chrono::Local::now().format("%Y-%m-%d").to_string(),
             continuous_work_seconds: 0,
             pet: PetData::default(),
+            desktop_pet: DesktopPetConfig::default(),
             ai: AiConfig::default(),
             water: WaterConfig::default(),
             whitelist_apps: vec![
@@ -276,15 +300,27 @@ impl Default for AppConfig {
 
 impl AppConfig {
     fn config_path() -> PathBuf {
+        if let Ok(custom_path) = env::var("MOUBAN_CONFIG_PATH") {
+            return PathBuf::from(custom_path);
+        }
+        if let Ok(custom_dir) = env::var("MOUBAN_CONFIG_DIR") {
+            return PathBuf::from(custom_dir).join("config.json");
+        }
         // 1. 环境变量优先: EYECARE_CONFIG_PATH 或 EYECARE_CONFIG_DIR
         if let Ok(custom_path) = env::var("EYECARE_CONFIG_PATH") {
             let path = PathBuf::from(&custom_path);
-            info!("Using custom config path from EYECARE_CONFIG_PATH: {:?}", path);
+            info!(
+                "Using custom config path from EYECARE_CONFIG_PATH: {:?}",
+                path
+            );
             return path;
         }
         if let Ok(custom_dir) = env::var("EYECARE_CONFIG_DIR") {
             let path = PathBuf::from(&custom_dir).join("config.json");
-            info!("Using custom config dir from EYECARE_CONFIG_DIR: {:?}", path);
+            info!(
+                "Using custom config dir from EYECARE_CONFIG_DIR: {:?}",
+                path
+            );
             return path;
         }
 
@@ -293,7 +329,7 @@ impl AppConfig {
             if let Some(exe_dir) = exe_path.parent() {
                 let portable_marker = exe_dir.join(".portable");
                 let portable_config = exe_dir.join("config.json");
-                
+
                 // 如果存在 .portable 标记文件或已有 config.json，使用便携模式
                 if portable_marker.exists() || portable_config.exists() {
                     info!("Portable mode detected, using exe directory: {:?}", exe_dir);
@@ -304,12 +340,15 @@ impl AppConfig {
 
         // 3. 系统默认路径: %APPDATA%\eye-care\config.json
         let app_data = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-        app_data.join("eye-care").join("config.json")
+        app_data.join("mouban").join("config.json")
     }
 
     /// Get the directory where config is stored (for logging)
     pub fn config_dir() -> PathBuf {
-        Self::config_path().parent().unwrap_or(&PathBuf::from(".")).to_path_buf()
+        Self::config_path()
+            .parent()
+            .unwrap_or(&PathBuf::from("."))
+            .to_path_buf()
     }
 
     /// Prepare config for disk storage: encrypt API key
@@ -326,9 +365,16 @@ impl AppConfig {
 
     pub fn load() -> Result<Self, Box<dyn std::error::Error>> {
         let path = Self::config_path();
-        if path.exists() {
-            let content = fs::read_to_string(&path)?;
+        let app_data = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+        let legacy_path = app_data.join("eye-care").join("config.json");
+        let import_legacy = !path.exists()
+            && path == app_data.join("mouban").join("config.json")
+            && legacy_path.exists();
+        let source = if import_legacy { &legacy_path } else { &path };
+        if source.exists() {
+            let content = fs::read_to_string(source)?;
             let mut config: AppConfig = serde_json::from_str(&content)?;
+            config.version = "0.1.0".to_string();
 
             // Decrypt API key after loading (graceful on failure)
             config.ai.api_key = crate::crypto::decrypt_from_storage(&config.ai.api_key)
@@ -347,12 +393,17 @@ impl AppConfig {
                 );
                 config.break_count_today = 0;
                 config.skip_count_today = 0;
+                config.continuous_work_seconds = 0;
                 config.last_date = today;
                 config.water.check_and_reset_daily();
                 let _ = config.save_silent();
             }
 
             info!("Config loaded from {:?}", path);
+            if import_legacy {
+                config.save()?;
+                info!("Imported existing settings into Mouban; the original was retained");
+            }
             Ok(config)
         } else {
             info!("No config file found, using defaults");

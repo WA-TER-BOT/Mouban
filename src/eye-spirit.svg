@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 170" fill="none">
+  <defs>
+    <linearGradient id="body" x1="60" y1="35" x2="130" y2="145" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset="1" stop-color="#e8f5ff"/></linearGradient>
+    <linearGradient id="iris" x1="76" y1="68" x2="112" y2="110" gradientUnits="userSpaceOnUse"><stop stop-color="#42caff"/><stop offset="1" stop-color="#1479ed"/></linearGradient>
+  </defs>
+  <ellipse cx="90" cy="154" rx="49" ry="7" fill="#0b579b" fill-opacity=".1"/>
+  <path d="M66 135c-15 1-19 8-15 13 4 4 18 1 24-5m39-8c15 1 19 8 15 13-4 4-18 1-24-5" fill="#a8ddff"/>
+  <path d="M42 87c-19 4-25 14-20 21 4 5 13-1 24-9m92-12c19 4 25 14 20 21-4 5-13-1-24-9" fill="#d2ecff" stroke="#badfff" stroke-width="2"/>
+  <path d="M90 42c-3-15 4-23 11-28" stroke="#92cbf4" stroke-width="3" stroke-linecap="round"/>
+  <path d="m110 5 3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="#ffd78a"/>
+  <path d="M90 37c-29 0-53 18-54 51-2 35 20 57 54 57s56-22 54-57c-1-33-25-51-54-51Z" fill="url(#body)" stroke="#c4e3f6" stroke-width="2"/>
+  <ellipse cx="90" cy="84" rx="36" ry="30" fill="#fff"/>
+  <ellipse cx="90" cy="84" rx="25" ry="29" fill="url(#iris)"/>
+  <ellipse cx="90" cy="86" rx="12" ry="19" fill="#174980"/>
+  <ellipse cx="98" cy="72" rx="7" ry="9" fill="#fff"/>
+  <circle cx="81" cy="95" r="3" fill="#b9eeff"/>
+  <ellipse cx="53" cy="108" rx="9" ry="5" fill="#ffd6d8"/>
+  <ellipse cx="127" cy="108" rx="9" ry="5" fill="#ffd6d8"/>
+  <path d="M82 119q8 8 16 0" stroke="#5a83a4" stroke-width="3" stroke-linecap="round"/>
+</svg>

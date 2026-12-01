@@ -26,3 +26,10 @@ dist-ssr
 
 # Windows special file
 nul
+
+# Local runtime data and inherited previews are not release source.
+config.json
+.portable
+*.pending
+EyeCare-preview*.png
+temp/

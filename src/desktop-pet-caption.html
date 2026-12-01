@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mouban · 小瞳的话</title>
+  <style>
+    :root { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #57534f; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; pointer-events: none; user-select: none; }
+    [hidden] { display: none !important; }
+    .caption { position: absolute; bottom: 4px; left: 8px; width: calc(100% - 16px); padding: 8px 10px; border: 1px solid #e7e1d8; border-radius: 13px; background: #fffffff5; box-shadow: 0 2px 5px #55443814; text-align: center; }
+    .caption-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 11px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <div id="caption" class="caption" role="status" aria-live="polite" hidden><span id="caption-text" class="caption-text"></span></div>
+  <script>
+    const caption = document.getElementById('caption');
+    const text = document.getElementById('caption-text');
+    let revision = 0;
+    function render(message) {
+      text.textContent = message;
+      caption.hidden = !message;
+    }
+    async function initialize() {
+      await window.__TAURI__.event.listen('desktop-pet-caption', event => {
+        revision += 1;
+        render(event.payload);
+      });
+      const initialRevision = revision;
+      const message = await window.__TAURI__.core.invoke('get_desktop_pet_caption');
+      if (revision === initialRevision) render(message);
+    }
+    void initialize().catch(error => { console.warn('Desktop pet caption unavailable:', error); });
+  </script>
+</body>
+</html>

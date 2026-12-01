@@ -1,3 +1,4 @@
+// Modified for Mouban (2026): independent branding, desktop companion, reminder interaction and startup reliability.
 use serde::{Deserialize, Serialize};
 use reqwest::Client;
 use log::{info, error};
@@ -84,7 +85,7 @@ const NOTIFICATION_MESSAGES: &[(&str, u32)] = &[
     ("你以为的「再写5分钟就休息」已经持续了2小时。", 4),
     ("你的眼睛正在群里吐槽：「这个人类从来不让我休息」。", 4),
     // Severity 5: dark humor
-    ("据统计，99%的程序员在失明后才开始后悔没有使用EyeCare。你确定要继续？", 5),
+    ("忙了一阵子，给自己留一点喘息的时间吧。", 5),
     ("你的眼睛已经开始起草遗书了：「亲爱的主人，如果您再不让我休息……」", 5),
     ("如果眼睛有寿命，你刚才的2小时相当于偷走了它3天的生命。", 5),
     ("你的视网膜正在考虑连夜离职，并且不再给你写交接文档。", 5),

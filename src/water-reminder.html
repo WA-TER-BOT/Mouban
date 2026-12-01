@@ -1,0 +1,122 @@
+<!-- Modified for Mouban (2026): independent branding, desktop companion, reminder interaction and startup reliability. -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Mouban · 喝水提醒</title>
+  <style>
+    :root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; color: #1c1c1e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 12px; background: transparent; -webkit-font-smoothing: antialiased; }
+    button { font: inherit; cursor: pointer; border: 0; touch-action: manipulation; transition: background .15s, transform .15s; }
+    button:active:not(:disabled) { transform: scale(.98); }
+    button:disabled { opacity: .5; cursor: wait; }
+    button:focus-visible { outline: 3px solid #80baff; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .card { padding: 18px; border: 1px solid #ffffffee; background: #fffffffa; border-radius: 23px; box-shadow: 0 5px 18px #1c1c1e18; }
+    header { display: flex; align-items: center; gap: 10px; }
+    .mark { display: grid; place-items: center; width: 37px; height: 37px; border-radius: 12px; background: linear-gradient(145deg, #46baff, #007aff); color: white; flex: 0 0 37px; }
+    .mark svg { width: 21px; height: 25px; }
+    h1 { margin: 0; font-size: 18px; line-height: 1.25; letter-spacing: -.4px; font-weight: 700; }
+    .brand { font-size: 10px; color: #8e8e93; margin-top: 3px; }
+    .close { margin-left: auto; align-self: flex-start; width: 25px; height: 25px; border-radius: 50%; background: #f2f2f7; color: #8e8e93; font-size: 19px; line-height: 1; }
+    .close:hover { background: #e5e5ea; }
+    .message { margin: 12px 0 0; color: #636366; font-size: 12px; line-height: 1.65; min-height: 39px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    .progress-label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 12px; font-size: 10px; color: #8e8e93; }
+    .progress-label strong { font-size: 12px; color: #3a3a3c; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .progress { height: 5px; margin-top: 7px; overflow: hidden; border-radius: 4px; background: #edf2f8; }
+    .progress span { display: block; height: 100%; width: 0; border-radius: 4px; background: #32ade6; }
+    .confirm { display: block; width: 100%; min-height: 42px; margin-top: 15px; border-radius: 12px; background: #007aff; color: white; font-size: 13px; font-weight: 600; }
+    .confirm:hover:not(:disabled) { background: #006be0; }
+    .snooze { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .snooze button { min-height: 31px; padding: 6px; border-radius: 9px; background: #f2f2f7; color: #007aff; font-size: 11px; font-weight: 500; }
+    .snooze button:hover:not(:disabled) { background: #e9e9ef; }
+    .note { margin: 10px 0 0; color: #aeaeb2; font-size: 10px; text-align: center; line-height: 1.5; }
+    .error { margin: 10px 0 0; color: #b42318; font-size: 10px; line-height: 1.5; max-height: 45px; overflow: auto; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <header>
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 2S4 12 4 18a8 8 0 0 0 16 0c0-6-8-16-8-16Z"/><path d="M8 18c0 2 1 3 3 4"/></svg></span>
+      <div><h1 id="title">该喝水了</h1><div class="brand" id="brand">Mouban · 喝水提醒</div></div>
+      <button class="close" id="close" aria-label="关闭，5 分钟后提醒" title="5 分钟后提醒" disabled>×</button>
+    </header>
+    <p class="message" id="message">现在去接一杯水，喝完回来点确认。</p>
+    <div class="progress-label"><span>今天已记录 <strong id="total">0 ml</strong></span><span id="goal">目标 -- ml</span></div>
+    <div class="progress" role="progressbar" aria-label="今日饮水记录" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress"><span id="fill"></span></div>
+    <button class="confirm" id="confirm" disabled>我已喝一杯</button>
+    <div class="snooze"><button data-snooze="5" disabled>5 分钟后提醒</button><button data-snooze="10" disabled>10 分钟后提醒</button></div>
+    <p class="note" id="note">喝完再确认，才会记入今天的记录。</p>
+    <p class="error" id="error" role="alert" hidden></p>
+  </main>
+  <script type="module">
+    import { waterWriteErrorMessage } from './water-errors.js';
+    import { chooseEncouragement } from './encouragement.js';
+    const encouragement = chooseEncouragement('water');
+    const invoke = (...args) => window.__TAURI__.core.invoke(...args);
+    const rawId = new URLSearchParams(location.search).get('reminder_id');
+    const expectedId = rawId === null ? null : Number(rawId);
+    const buttons = Array.from(document.querySelectorAll('button'));
+    let reminder = null;
+    let inFlight = false;
+    let settled = false;
+
+    function showError(message) {
+      document.getElementById('error').textContent = message;
+      document.getElementById('error').hidden = false;
+      document.getElementById('note').hidden = true;
+    }
+    function render(payload) {
+      if (!payload || !Number.isSafeInteger(payload.reminder_id) || (expectedId !== null && payload.reminder_id !== expectedId)) {
+        showError('这次提醒已结束，可在 Mouban 设置中重新打开。');
+        return false;
+      }
+      reminder = payload;
+      document.getElementById('title').textContent = payload.title || '该喝水了';
+      document.getElementById('brand').textContent = payload.test ? 'Mouban · 提醒预览' : 'Mouban · 喝水提醒';
+      document.getElementById('message').textContent = encouragement;
+      document.getElementById('total').textContent = `${payload.total_ml} ml`;
+      document.getElementById('goal').textContent = `目标 ${payload.daily_goal_ml} ml`;
+      const percent = Math.max(0, Math.min(100, Number(payload.progress_percent) || 0));
+      document.getElementById('fill').style.width = `${percent}%`;
+      document.getElementById('progress').setAttribute('aria-valuenow', String(percent));
+      document.getElementById('confirm').textContent = `我已喝一杯 · ${payload.cup_size_ml} ml`;
+      buttons.forEach(button => { button.disabled = inFlight || settled; });
+      return true;
+    }
+    async function submit(action, minutes) {
+      if (!reminder || inFlight || settled) return;
+      inFlight = true;
+      buttons.forEach(button => { button.disabled = true; });
+      document.getElementById('error').hidden = true;
+      document.getElementById('note').hidden = false;
+      document.getElementById('confirm').textContent = action === 'confirm' ? '正在记录…' : '正在安排提醒…';
+      try {
+        if (action === 'confirm') await invoke('confirm_water_reminder', { reminderId: reminder.reminder_id });
+        else await invoke('snooze_water_reminder', { minutes, reminderId: reminder.reminder_id });
+        settled = true;
+      } catch (error) {
+        console.error('Water reminder action failed:', error);
+        showError(action === 'confirm' ? waterWriteErrorMessage(error) : '未能延后提醒，请重试。');
+      } finally {
+        inFlight = false;
+        render(reminder);
+      }
+    }
+    document.getElementById('confirm').addEventListener('click', () => submit('confirm'));
+    document.getElementById('close').addEventListener('click', () => submit('snooze', 5));
+    document.querySelectorAll('[data-snooze]').forEach(button => button.addEventListener('click', () => submit('snooze', Number(button.dataset.snooze))));
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.repeat) { event.preventDefault(); void submit('snooze', 5); }
+    });
+    (async () => {
+      try { render(await invoke('get_water_reminder')); }
+      catch (error) { console.error(error); showError('暂时无法读取提醒，请从 Mouban 设置重新打开。'); }
+    })();
+  </script>
+</body>
+</html>

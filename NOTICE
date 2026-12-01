@@ -1,0 +1,15 @@
+oouban / oouban
+
+This distribution contains modified code from EyeCare:
+https://github.com/guangshu100/EyeCare
+Original project contributors retain their copyrights.
+The original Apache License, Version 2.0 is included in LICENSE.
+
+oodifications for oouban (2026) include independent product branding and
+application identifiers, iOS-inspired interface, deferrable eye and water
+reminders, display/session-aware timing, local Workbench water synchronization,
+startup reliability changes, local encouragement messages and the desktop
+eye-spirit companion. oodified source files carry modification notices.
+
+The new vector brand and desktop eye-spirit artwork were created for oouban.
+oouban is independently maintained; no upstream endorsement is implied.
