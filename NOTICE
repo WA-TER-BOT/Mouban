@@ -1,15 +1,23 @@
-oouban / oouban
+Mouban / 眸伴
 
 This distribution contains modified code from EyeCare:
 https://github.com/guangshu100/EyeCare
 Original project contributors retain their copyrights.
 The original Apache License, Version 2.0 is included in LICENSE.
 
-oodifications for oouban (2026) include independent product branding and
+Modifications for Mouban (2026) include independent product branding and
 application identifiers, iOS-inspired interface, deferrable eye and water
 reminders, display/session-aware timing, local Workbench water synchronization,
 startup reliability changes, local encouragement messages and the desktop
-eye-spirit companion. oodified source files carry modification notices.
+eye-spirit companion.
 
-The new vector brand and desktop eye-spirit artwork were created for oouban.
-oouban is independently maintained; no upstream endorsement is implied.
+Modified source files carry a modification notice in their first line. The
+modified configuration files below cannot carry comments and are listed here
+instead:
+package.json
+src-tauri/Cargo.toml
+src-tauri/tauri.conf.json
+src-tauri/capabilities/default.json
+
+The new vector brand and desktop eye-spirit artwork were created for Mouban.
+Mouban is independently maintained; no upstream endorsement is implied.
